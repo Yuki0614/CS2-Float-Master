@@ -1,0 +1,9 @@
+# Python bytecode and interpreter caches
+__pycache__/
+*.py[cod]
+
+# Files generated while extracting and calculating float combinations
+磨损列表.txt
+磨损列表_原始.txt
+合成结果.txt
+????-??-??_??-??-??*.txt
