@@ -1,18 +1,18 @@
 """CS 武器磨损合成工具配置。"""
 
-# ===== 名称和磨损提取模块 wear_extractor.py =====
+# ===== 名称和磨损提取模块 src.wear_extractor =====
 # 输入文件必须使用 UTF-8，首个非空行必须是“名称<Tab>磨损”，
 # 之后每个非空行必须恰好包含名称、Tab 和磨损两列。
-# 正常使用 start.ps1 时会直接读取剪贴板，不需要修改这里。
-# 直接运行 python float_tool.py 或 python wear_extractor.py 时读取此列表。
+# 正常使用 scripts/start.ps1 时会直接读取剪贴板，不需要修改这里。
+# 直接运行旧的命令行提取模块时读取此列表。
 INPUT_FILES = [
-    "新建文本文档.txt",
+    "data/input/新建文本文档.txt",
 ]
 
 # 每次运行都会保存一份完整提取结果；工作列表会在合成成功后删除已用磨损。
-ORIGINAL_LIST_FILE = "磨损列表_原始.txt"
-REMAINING_LIST_FILE = "磨损列表.txt"
-RESULT_FILE = "合成结果.txt"
+ORIGINAL_LIST_FILE = "data/output/磨损列表_原始.txt"
+REMAINING_LIST_FILE = "data/output/磨损列表.txt"
+RESULT_FILE = "data/output/results/合成结果.txt"
 
 # 自动剔除这些文本开头的磨损。
 # 例如前缀 0.1314520 会剔除 0.13145201 和 0.131452001，但不会剔除 0.1314521。
@@ -22,8 +22,8 @@ EXCLUDED_WEAR_PREFIXES = [
     "0.5201314",
 ]
 
-# ===== 磨损计算模块 float_calculator.py =====
-# 每件输入皮肤的磨损上下限根据名称从 skin_wear_ranges.json 自动读取。
+# ===== 磨损计算模块 src.float_calculator =====
+# 每件输入皮肤的磨损上下限根据名称从 data/database/skin_wear_ranges.json 自动读取。
 # 期望磨损、精度和目标皮肤上下限在每次运行时输入。
 # 这里只保留组合数量和搜索窗口设置。
 

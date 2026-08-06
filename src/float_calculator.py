@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from pathlib import Path
 from types import ModuleType
-from typing import Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Iterable, List, Optional, Sequence, Tuple, Union
 
-from app_config import config_path, load_settings
-from skin_range_db import SkinRangeDatabase
-from wear_list_io import WearListEntry, read_wear_entries, write_wear_entries
+from .app_config import config_path, load_settings
+from .skin_range_db import SkinRangeDatabase
+from .wear_list_io import WearListEntry, read_wear_entries, write_wear_entries
 
 
 CALCULATOR_CONFIG = (
@@ -214,7 +214,7 @@ def load_wear_items(
         suffix = "……" if len(missing_names) > 8 else ""
         raise ValueError(
             f"皮肤磨损数据库中找不到 {len(missing_names)} 种名称："
-            f"{preview}{suffix}。请运行 python update_skin_ranges.py 更新数据库"
+            f"{preview}{suffix}。请运行 scripts/update_database.ps1 更新数据库"
         )
     return items
 
@@ -331,6 +331,7 @@ def find_combo(
     combo_size: int = 10,
     upper_bound: Optional[float] = None,
     wear_ranges: Optional[WearRanges] = None,
+    combination_validator: Optional[Callable[[Tuple[int, ...]], bool]] = None,
 ) -> SearchOutcome:
     """折半搜索一组组合；结果只能位于目标下限及其精度上限之间。"""
 
@@ -392,6 +393,10 @@ def find_combo(
                 combined_indices = left_indices + tuple(
                     split + index for index in right_indices[position]
                 )
+                if combination_validator is not None and not combination_validator(
+                    combined_indices
+                ):
+                    continue
                 result = calculate_output_float(
                     (items[index] for index in combined_indices),
                     wear_ranges,

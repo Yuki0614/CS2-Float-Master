@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>特殊磨损合成 · Float Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="special">
+  <header class="site-header">
+    <a class="brand" href="/special"><span class="brand-mark">F</span><span>FLOAT LAB<small>CS2 合成工作台</small></span></a>
+    <nav aria-label="主导航">
+      <a class="active" href="/special">特殊磨损合成</a>
+      <a href="/contract">指定 10 合 1</a>
+      <a href="/database">数据库</a>
+    </nav>
+    <div class="db-status"><span></span><b id="db-status">数据库载入中</b></div>
+  </header>
+
+  <main class="page-shell">
+    <section class="hero compact-hero">
+      <div><p class="eyebrow">SPECIAL FLOAT SYNTHESIS</p><h1>为一个精确磨损，<br><em>找到正确的十件。</em></h1></div>
+      <p class="hero-copy">粘贴库存，选择目标皮肤。系统会同时检查品质、收藏品产物关系与每件输入的磨损区间。</p>
+    </section>
+
+    <form id="special-form" class="workspace-grid">
+      <section class="panel inventory-panel">
+        <div class="panel-heading"><div><span class="step">01</span><h2>导入库存</h2></div><span id="inventory-count" class="counter">0 件</span></div>
+        <p class="field-help">支持 BUFF 脚本复制的“名称 + Tab + 磨损”格式，表头可有可无。</p>
+        <textarea id="inventory" class="inventory-input" spellcheck="false" placeholder="名称&#9;磨损&#10;P90 | 珊瑚挽歌 (略有磨损)&#9;0.0884895995"></textarea>
+        <div class="format-hint"><span>粘贴格式</span><code>皮肤名称↹0.123456789</code></div>
+        <label class="field exclusion-field">
+          <span>剔除皮肤 <small>可选</small></span>
+          <input id="exclude-names" autocomplete="off" placeholder="灰色烟幕 锌元素">
+          <small>按名称包含关系匹配，多个关键词用空格隔开。</small>
+        </label>
+      </section>
+
+      <section class="panel target-panel">
+        <div class="panel-heading"><div><span class="step">02</span><h2>设定目标</h2></div></div>
+        <label class="field"><span>目标皮肤 <small>可选</small></span><div class="search-field"><input id="target-skin" autocomplete="off" placeholder="输入名称搜索目标皮肤"><button type="button" id="clear-target" title="清除目标">×</button><div id="target-suggestions" class="suggestions"></div></div></label>
+        <div class="selected-skin" id="selected-target"><div class="skin-placeholder">选择皮肤后自动载入品质与磨损范围</div></div>
+        <div class="field-row">
+          <label class="field"><span>范围下限</span><input id="output-min" type="number" min="0" max="1" step="any" placeholder="0.00"></label>
+          <label class="field"><span>范围上限</span><input id="output-max" type="number" min="0" max="1" step="any" placeholder="1.00"></label>
+        </div>
+        <p class="field-help manual-help">不选择目标皮肤时，可手动填写上面的目标磨损范围。</p>
+        <div class="divider"></div>
+        <div class="field-row">
+          <label class="field"><span>期望磨损</span><input id="target-float" required type="number" min="0" max="1" step="any" placeholder="0.06666666"></label>
+          <label class="field"><span>精度</span><input id="precision" required type="number" min="0" max="1" step="any" value="0.00000001"></label>
+        </div>
+        <div class="target-actions">
+          <button id="clear-special" class="ghost-button clear-special" type="button">清空全部</button>
+          <button class="primary-action" type="submit"><span>开始计算</span><b>→</b></button>
+        </div>
+      </section>
+    </form>
+
+    <section id="special-result" class="result-zone hidden" aria-live="polite"></section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -6,13 +6,13 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
-from app_config import load_settings
-from float_calculator import (
+from .app_config import load_settings
+from .float_calculator import (
     CALCULATOR_CONFIG,
     prompt_calculation_parameters,
     run_from_config as run_calculation,
 )
-from wear_extractor import (
+from .wear_extractor import (
     EXTRACTOR_CONFIG,
     inspect_from_config,
     run_from_config as run_extraction,

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>指定 10 合 1 · Float Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="contract">
+  <header class="site-header">
+    <a class="brand" href="/special"><span class="brand-mark">F</span><span>FLOAT LAB<small>CS2 合成工作台</small></span></a>
+    <nav aria-label="主导航"><a href="/special">特殊磨损合成</a><a class="active" href="/contract">指定 10 合 1</a><a href="/database">数据库</a></nav>
+    <div class="db-status"><span></span><b id="db-status">数据库载入中</b></div>
+  </header>
+
+  <main class="page-shell">
+    <section class="hero compact-hero">
+      <div><p class="eyebrow">EXACT CONTRACT</p><h1>放入十件，<br><em>看清每一种结果。</em></h1></div>
+      <p class="hero-copy">输入会按收藏品权重拆分。系统列出所有可能产物、概率、品质及逐步 float32 计算后的磨损。</p>
+    </section>
+
+    <form id="contract-form" class="panel contract-panel">
+      <div class="panel-heading contract-heading"><div><span class="step">10×</span><h2>合成合同</h2></div><div class="contract-tools"><button id="paste-ten" type="button" class="ghost-button">从剪贴板粘贴</button><button id="clear-ten" type="button" class="ghost-button">清空</button></div></div>
+      <div class="contract-columns"><span>序号</span><span>皮肤名称</span><span>磨损</span></div>
+      <div id="contract-rows" class="contract-rows"></div>
+      <div class="contract-footer"><p><b>合同校验</b><span>10 件必须是同一品质；纪念品可混普通，StatTrak™ 只能混 StatTrak™。</span></p><button class="primary-action compact-action" type="submit"><span>计算所有结果</span><b>→</b></button></div>
+    </form>
+    <section id="contract-result" class="result-zone hidden" aria-live="polite"></section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

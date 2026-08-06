@@ -2,8 +2,17 @@
 __pycache__/
 *.py[cod]
 
+# Manually supplied inventory files
+data/input/*
+!data/input/.gitkeep
+
 # Files generated while extracting and calculating float combinations
-磨损列表.txt
-磨损列表_原始.txt
-合成结果.txt
-????-??-??_??-??-??*.txt
+data/output/*
+!data/output/.gitkeep
+!data/output/results/
+data/output/results/*
+!data/output/results/.gitkeep
+
+# 个人使用脚本
+scripts/buff/buff_全部同价重上架.user.js
+scripts/buff/BUFF特殊磨损备注预设.txt

@@ -8,7 +8,7 @@ from types import ModuleType
 from typing import Iterable
 
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 def load_settings(required_names: Iterable[str]) -> ModuleType:
@@ -26,4 +26,3 @@ def config_path(value: str) -> Path:
 
     path = Path(value)
     return path if path.is_absolute() else PROJECT_DIR / path
-

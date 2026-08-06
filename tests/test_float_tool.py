@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from float_calculator import (
+from src.float_calculator import (
     Combo,
     SearchOutcome,
     WearRanges,
@@ -21,15 +21,15 @@ from float_calculator import (
     synthesize_groups,
     wear_items_from_tokens,
 )
-from skin_range_db import SkinRangeDatabase, normalize_skin_name
-from wear_extractor import (
+from src.skin_range_db import SkinRangeDatabase, normalize_skin_name
+from src.wear_extractor import (
     extract_file,
     extract_files,
     extract_wears,
     inspect_files,
     main as extractor_main,
 )
-from wear_list_io import parse_wear_list
+from src.wear_list_io import parse_wear_list
 
 
 class FloatToolTests(unittest.TestCase):
@@ -405,7 +405,9 @@ class FloatToolTests(unittest.TestCase):
                 return SearchOutcome(combo, combo, 1, 0.01)
             return SearchOutcome(None, None, 1, 0.01)
 
-        with patch("float_calculator.find_combo", side_effect=fake_find_combo):
+        with patch(
+            "src.float_calculator.find_combo", side_effect=fake_find_combo
+        ):
             summary = synthesize_groups(
                 items,
                 target=0.1,
@@ -440,7 +442,7 @@ class FloatToolTests(unittest.TestCase):
             searched_window_sizes.append(len(window_items))
             return SearchOutcome(None, None, 1, 0.01)
 
-        with patch("float_calculator.find_combo", side_effect=no_match):
+        with patch("src.float_calculator.find_combo", side_effect=no_match):
             summary = synthesize_groups(
                 items,
                 target=0.1,

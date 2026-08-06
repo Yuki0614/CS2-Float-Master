@@ -11,9 +11,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from app_config import config_path, load_settings
-from skin_range_db import SkinRangeDatabase
-from wear_list_io import WearListEntry, write_wear_entries
+from .app_config import config_path, load_settings
+from .skin_range_db import SkinRangeDatabase
+from .wear_list_io import WearListEntry, write_wear_entries
 
 
 EXTRACTOR_CONFIG = (
