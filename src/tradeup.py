@@ -22,6 +22,10 @@ from .skin_range_db import SkinRangeDatabase, SkinRecord
 STATTRAK_PATTERN = re.compile(r"^\s*StatTrak(?:™)?\s+", re.IGNORECASE)
 SOUVENIR_PATTERN = re.compile(r"^\s*(?:纪念品|Souvenir)\s+", re.IGNORECASE)
 
+SPECIAL_SEARCH_WINDOW_SIZE = 30
+SPECIAL_SEARCH_WINDOW_STEP = 5
+SPECIAL_SEARCH_MAX_WINDOW_SIZE = 50
+
 
 @dataclass(frozen=True)
 class ResolvedInput:
@@ -315,30 +319,46 @@ def search_special(
         candidate_groups = build_candidate_groups(remaining)
         if not candidate_groups:
             break
-        searched_inventory += sum(min(len(group), 50) for group in candidate_groups)
         selected: Optional[list[ResolvedInput]] = None
         match = None
+        matched_window_size = 0
         for values in candidate_groups:
-            window = values[:50]
+            window_limit = min(len(values), SPECIAL_SEARCH_MAX_WINDOW_SIZE)
+            window_size = min(SPECIAL_SEARCH_WINDOW_SIZE, window_limit)
+            while True:
+                window = values[:window_size]
 
-            def validator(indices: tuple[int, ...]) -> bool:
-                if target_skin is None:
-                    return True
-                return any(target_skin.id in window[index].skin.outcome_ids for index in indices)
+                def validator(indices: tuple[int, ...]) -> bool:
+                    if target_skin is None:
+                        return True
+                    return any(
+                        target_skin.id in window[index].skin.outcome_ids
+                        for index in indices
+                    )
 
-            outcome = find_combo(
-                [value.item for value in window],
-                target=target_float,
-                precision=precision,
-                combo_size=10,
-                upper_bound=upper_bound,
-                wear_ranges=ranges,
-                combination_validator=validator,
-            )
-            searched += outcome.candidates_checked
-            if outcome.match is not None:
-                selected = [window[index] for index in outcome.match.indices]
-                match = outcome.match
+                outcome = find_combo(
+                    [value.item for value in window],
+                    target=target_float,
+                    precision=precision,
+                    combo_size=10,
+                    upper_bound=upper_bound,
+                    wear_ranges=ranges,
+                    combination_validator=validator,
+                )
+                searched += outcome.candidates_checked
+                searched_inventory += len(window)
+                if outcome.match is not None:
+                    selected = [window[index] for index in outcome.match.indices]
+                    match = outcome.match
+                    matched_window_size = window_size
+                    break
+                if window_size >= window_limit:
+                    break
+                window_size = min(
+                    window_size + SPECIAL_SEARCH_WINDOW_STEP,
+                    window_limit,
+                )
+            if selected is not None:
                 break
 
         if selected is None or match is None:
@@ -350,6 +370,7 @@ def search_special(
                 "group_number": len(matches) + 1,
                 "result_float": match.result_float,
                 "difference": match.difference,
+                "window_used": matched_window_size,
                 "items": [
                     {
                         "position": current_positions[value.position],

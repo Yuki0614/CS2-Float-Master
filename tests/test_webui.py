@@ -1,6 +1,12 @@
 import unittest
+from unittest.mock import patch
 
-from src.float_calculator import calculate_output_float, parse_wear_ranges
+from src.float_calculator import (
+    Combo,
+    SearchOutcome,
+    calculate_output_float,
+    parse_wear_ranges,
+)
 from src.skin_range_db import SkinRangeDatabase
 from src.tradeup import (
     calculate_contract,
@@ -127,6 +133,59 @@ class WebUiLogicTests(unittest.TestCase):
             [item["original_position"] for item in result["groups"][1]["items"]],
             list(range(11, 21)),
         )
+
+    def test_special_search_grows_window_and_resets_after_each_match(self):
+        inputs = resolve_inputs(self.entries * 5, self.database)
+        searched_window_sizes = []
+        matched_groups = 0
+
+        def fake_find_combo(items, **kwargs):
+            nonlocal matched_groups
+            searched_window_sizes.append(len(items))
+            should_match = (
+                (matched_groups == 0 and len(items) == 40)
+                or (matched_groups == 1 and len(items) == 30)
+            )
+            if should_match:
+                matched_groups += 1
+                combo = Combo(tuple(range(10)), kwargs["target"], 0.0)
+                return SearchOutcome(combo, combo, 1, 0.01)
+            return SearchOutcome(None, None, 1, 0.01)
+
+        with patch("src.tradeup.find_combo", side_effect=fake_find_combo):
+            result = search_special(
+                inputs,
+                self.database,
+                target_float_value=repr(self.target_skin.minimum),
+                precision_value="0.000001",
+                target_skin_value=self.target_skin.name,
+            )
+
+        self.assertEqual(searched_window_sizes, [30, 35, 40, 30, 30])
+        self.assertEqual(
+            [group["window_used"] for group in result["groups"]],
+            [40, 30],
+        )
+
+    def test_special_search_stops_at_fifty_items(self):
+        inputs = resolve_inputs(self.entries * 6, self.database)
+        searched_window_sizes = []
+
+        def no_match(items, **_kwargs):
+            searched_window_sizes.append(len(items))
+            return SearchOutcome(None, None, 1, 0.01)
+
+        with patch("src.tradeup.find_combo", side_effect=no_match):
+            with self.assertRaisesRegex(ValueError, "没有找到"):
+                search_special(
+                    inputs,
+                    self.database,
+                    target_float_value=repr(self.target_skin.minimum),
+                    precision_value="0.000001",
+                    target_skin_value=self.target_skin.name,
+                )
+
+        self.assertEqual(searched_window_sizes, [30, 35, 40, 45, 50])
 
     def test_web_application_catalog_endpoints(self):
         app = WebApplication(self.database)

@@ -107,6 +107,20 @@ class FloatToolTests(unittest.TestCase):
             "加利尔AR | 灰色烟幕",
         )
 
+    def test_glock_18_buff_name_matches_database_alias(self):
+        database = SkinRangeDatabase()
+        buff_name = "格洛克 18 型 | 格更鸟 (略有磨损)"
+
+        skin_range = database.require(buff_name)
+        skin = database.require_skin(buff_name)
+
+        self.assertEqual((skin_range.minimum, skin_range.maximum), (0.0, 0.67))
+        self.assertEqual(skin.name, "格洛克18型 | 格更鸟")
+        self.assertEqual(
+            normalize_skin_name(buff_name),
+            "格洛克18型 | 格更鸟",
+        )
+
     def test_named_work_list_loads_each_skins_own_range(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "remaining.tsv"

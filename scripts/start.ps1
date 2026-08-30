@@ -12,6 +12,30 @@ $env:PYTHONIOENCODING = "utf-8"
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $originalPythonPath = $env:PYTHONPATH
 
+function Update-ProcessPath {
+    # Explorer may still have the PATH from before Python was installed. Scripts
+    # launched through "Run with PowerShell" inherit that stale environment, so
+    # merge the latest persisted user and machine PATH values into this process.
+    $pathEntries = @($env:Path -split ";" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    foreach ($scope in @("Machine", "User")) {
+        $persistedPath = [Environment]::GetEnvironmentVariable("Path", $scope)
+        foreach ($entry in @($persistedPath -split ";")) {
+            if ([string]::IsNullOrWhiteSpace($entry)) {
+                continue
+            }
+            $expandedEntry = [Environment]::ExpandEnvironmentVariables($entry.Trim())
+            $normalizedEntry = $expandedEntry.TrimEnd("\")
+            $alreadyPresent = $pathEntries | Where-Object {
+                $_.Trim().TrimEnd("\") -ieq $normalizedEntry
+            }
+            if (-not $alreadyPresent) {
+                $pathEntries += $expandedEntry
+            }
+        }
+    }
+    $env:Path = $pathEntries -join [System.IO.Path]::PathSeparator
+}
+
 function Get-PythonCommand {
     $python = Get-Command "python.exe" -ErrorAction SilentlyContinue
     if ($null -ne $python) {
@@ -25,6 +49,8 @@ function Get-PythonCommand {
 }
 
 try {
+    Update-ProcessPath
+
     if ([string]::IsNullOrWhiteSpace($originalPythonPath)) {
         $env:PYTHONPATH = $projectRoot
     }
@@ -61,6 +87,10 @@ try {
 }
 catch {
     Write-Host ("Startup failed: " + $_.Exception.Message) -ForegroundColor Red
+    if ([Environment]::UserInteractive -and -not $NoOpen) {
+        Write-Host ""
+        Read-Host "Press Enter to close this window"
+    }
     exit 1
 }
 finally {

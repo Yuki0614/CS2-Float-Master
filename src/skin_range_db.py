@@ -23,7 +23,10 @@ QUALITY_PREFIX = re.compile(
     r"^\s*(?:(?:StatTrak™|StatTrak|纪念品|Souvenir)\s+)+",
     re.IGNORECASE,
 )
-WEAPON_NAME_ALIASES = {"加利尔 AR": "加利尔AR"}
+WEAPON_NAME_ALIASES = {
+    "加利尔 AR": "加利尔AR",
+    "格洛克 18 型": "格洛克18型",
+}
 
 
 @dataclass(frozen=True)

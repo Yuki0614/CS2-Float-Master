@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BUFF 批量图片解析
 // @namespace    local.float.tools
-// @version      2.0.0
+// @version      2.0.1
 // @description  逐页快速点击 Steam 库存中的“图片解析”，到最后一页自动停止。
 // @match        https://buff.163.com/market/steam_inventory*
 // @include      https://buff.163.com/market/steam_inventory*
@@ -14,11 +14,11 @@
     'use strict';
 
     const CONFIG = {
-        clickDelayMinMs: 350,
-        clickDelayMaxMs: 650,
+        clickDelayMinMs: 250,
+        clickDelayMaxMs: 450,
         requestTimeoutMs: 30000,
         pageTimeoutMs: 30000,
-        pageDelayMs: 350,
+        pageDelayMs: 2000,
     };
 
     const state = {
@@ -351,7 +351,7 @@
             childList: true,
             subtree: true,
         });
-        console.info('[BUFF 批量图片解析] v2.0.0 已加载。');
+        console.info('[BUFF 批量图片解析] v2.0.1 已加载。');
     }
 
     if (document.readyState === 'loading') {
