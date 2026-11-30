@@ -1,64 +1,168 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-type="software">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>特殊磨损合成 · Float Lab</title>
-  <link rel="stylesheet" href="/styles.css">
+  <meta name="theme-color" content="#f3f5f0">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>特殊磨损合成 · CS2 Float Master</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/app.js"></script>
 </head>
-<body data-page="special">
-  <header class="site-header">
-    <a class="brand" href="/special"><span class="brand-mark">F</span><span>FLOAT LAB<small>CS2 合成工作台</small></span></a>
-    <nav aria-label="主导航">
-      <a class="active" href="/special">特殊磨损合成</a>
-      <a href="/contract">指定 10 合 1</a>
-      <a href="/database">数据库</a>
-    </nav>
-    <div class="db-status"><span></span><b id="db-status">数据库载入中</b></div>
-  </header>
+<body>
+  <a class="skip-link" href="#main">跳到主内容</a>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="/special"><span class="brand-mark" aria-hidden="true"></span><span><strong>Float Master</strong><small>CS2 饰品工作台</small></span></a>
+      <nav class="navigation" aria-label="工作台">
+        <span class="nav-group">合成</span>
+        <a href="/special" data-page-link="special"><span class="nav-icon icon-adjust" aria-hidden="true"></span>特殊磨损合成</a>
+        <a href="/contract" data-page-link="contract"><span class="nav-icon icon-grid" aria-hidden="true"></span>指定 10 合 1</a>
+        <span class="nav-group">仓库与市场</span>
+        <a href="/steam" data-page-link="steam"><span class="nav-icon icon-connect" aria-hidden="true"></span>Steam GC</a>
+        <a href="/buff" data-page-link="buff"><span class="nav-icon icon-basket" aria-hidden="true"></span>BUFF 配料</a>
+        <a href="/buff/records" data-page-link="records"><span class="nav-icon icon-records" aria-hidden="true"></span>购买记录</a>
+        <a href="/database" data-page-link="database"><span class="nav-icon icon-catalog" aria-hidden="true"></span>数据库</a>
+      </nav>
+      <div class="sidebar-footer"><span class="local-symbol" aria-hidden="true"></span><span>本地工作台</span></div>
+    </aside>
 
-  <main class="page-shell">
-    <section class="hero compact-hero">
-      <div><p class="eyebrow">SPECIAL FLOAT SYNTHESIS</p><h1>为一个精确磨损，<br><em>找到正确的十件。</em></h1></div>
-      <p class="hero-copy">粘贴库存，选择目标皮肤。系统会同时检查品质、收藏品产物关系与每件输入的磨损区间。</p>
-    </section>
+    <div class="workspace">
+      <header class="topbar">
+        <span id="breadcrumb">合成 / 特殊磨损合成</span>
+        <a class="connection" href="/steam"><span class="dot" aria-hidden="true"></span><span id="connection-text">Steam GC 检查中</span></a>
+      </header>
+      <main id="main" class="wrap" tabindex="-1">
+        <section data-page="special">
+          <header class="page-heading"><div><h1>特殊磨损合成</h1><p>从 Steam 仓库中寻找命中目标磨损的 10 合 1 组合。</p></div><a class="button secondary" href="/steam">管理仓库账号</a></header>
+          <div class="input-layout">
+            <form id="special-form" class="surface form-panel">
+              <div class="panel-heading"><h2>合成参数</h2></div>
+              <div class="form-body">
+                <label class="field"><span>仓库账号</span><select id="special-account" required><option value="">正在检查仓库账号…</option></select></label>
+                <div class="field"><label for="special-target">目标皮肤</label><div class="autocomplete"><input id="special-target" placeholder="搜索中文皮肤名称" required></div></div>
+                <div class="form-grid">
+                  <label class="field"><span>期望磨损</span><input class="number" id="special-wear" inputmode="decimal" placeholder="如 0.120000" required></label>
+                  <label class="field"><span>精度</span><input class="number" id="special-precision" value="0.000001" spellcheck="false" required></label>
+                </div>
+                <p class="hint">命中区间为 [期望磨损, 期望磨损 + 精度)。</p>
+              </div>
+              <div class="panel-footer actions"><button class="primary" type="submit" value="all">计算所有组合</button><button class="secondary" type="submit" value="one">计算一件</button><button class="secondary" id="special-stop" type="button" hidden>停止搜索</button></div>
+              <p id="special-message" class="feedback" role="status" hidden></p>
+            </form>
+            <aside class="surface target-panel" aria-labelledby="target-heading">
+              <div class="panel-heading"><h2 id="target-heading">目标预览</h2></div>
+              <div id="target-summary" class="target-summary"></div>
+            </aside>
+          </div>
+          <section class="surface results" aria-labelledby="special-results-heading">
+            <div class="panel-heading"><h2 id="special-results-heading">计算结果</h2><span id="special-count" class="muted"></span></div>
+            <div id="special-results" aria-live="polite"></div>
+          </section>
+        </section>
 
-    <form id="special-form" class="workspace-grid">
-      <section class="panel inventory-panel">
-        <div class="panel-heading"><div><span class="step">01</span><h2>导入库存</h2></div><span id="inventory-count" class="counter">0 件</span></div>
-        <p class="field-help">支持 BUFF 脚本复制的“名称 + Tab + 磨损”格式，表头可有可无。</p>
-        <textarea id="inventory" class="inventory-input" spellcheck="false" placeholder="名称&#9;磨损&#10;P90 | 珊瑚挽歌 (略有磨损)&#9;0.0884895995"></textarea>
-        <div class="format-hint"><span>粘贴格式</span><code>皮肤名称↹0.123456789</code></div>
-        <label class="field exclusion-field">
-          <span>剔除皮肤 <small>可选</small></span>
-          <input id="exclude-names" autocomplete="off" placeholder="灰色烟幕 锌元素">
-          <small>按名称包含关系匹配，多个关键词用空格隔开。</small>
-        </label>
-      </section>
+        <section data-page="contract" hidden>
+          <header class="page-heading"><div><h1>指定 10 合 1</h1><p>输入十件材料，计算可能产物、磨损与出货概率。</p></div></header>
+          <form id="contract-form" class="surface">
+            <div class="panel-heading"><h2>合成材料</h2><div class="actions"><button type="button" class="secondary" id="contract-paste">批量粘贴</button><button type="button" class="quiet" id="contract-clear">清空</button></div></div>
+            <div class="contract-labels"><span>序号</span><span>皮肤名称</span><span>磨损</span></div>
+            <div id="contract-rows"></div>
+            <div class="panel-footer actions"><button class="primary" type="submit">计算可能产物</button></div>
+            <p id="contract-message" class="feedback" role="status" hidden></p>
+          </form>
+          <section class="surface results" hidden id="contract-results"><div class="panel-heading"><h2>可能产物</h2><span class="muted" id="contract-summary"></span></div><div id="contract-outcomes"></div></section>
+        </section>
 
-      <section class="panel target-panel">
-        <div class="panel-heading"><div><span class="step">02</span><h2>设定目标</h2></div></div>
-        <label class="field"><span>目标皮肤 <small>可选</small></span><div class="search-field"><input id="target-skin" autocomplete="off" placeholder="输入名称搜索目标皮肤"><button type="button" id="clear-target" title="清除目标">×</button><div id="target-suggestions" class="suggestions"></div></div></label>
-        <div class="selected-skin" id="selected-target"><div class="skin-placeholder">选择皮肤后自动载入品质与磨损范围</div></div>
-        <div class="field-row">
-          <label class="field"><span>范围下限</span><input id="output-min" type="number" min="0" max="1" step="any" placeholder="0.00"></label>
-          <label class="field"><span>范围上限</span><input id="output-max" type="number" min="0" max="1" step="any" placeholder="1.00"></label>
-        </div>
-        <p class="field-help manual-help">不选择目标皮肤时，可手动填写上面的目标磨损范围。</p>
-        <div class="divider"></div>
-        <div class="field-row">
-          <label class="field"><span>期望磨损</span><input id="target-float" required type="number" min="0" max="1" step="any" placeholder="0.06666666"></label>
-          <label class="field"><span>精度</span><input id="precision" required type="number" min="0" max="1" step="any" value="0.00000001"></label>
-        </div>
-        <div class="target-actions">
-          <button id="clear-special" class="ghost-button clear-special" type="button">清空全部</button>
-          <button class="primary-action" type="submit"><span>开始计算</span><b>→</b></button>
-        </div>
-      </section>
+        <section data-page="steam" hidden>
+          <header class="page-heading"><div><h1>Steam GC</h1><p>连接 CS2 Game Coordinator，读取仓库并执行汰换。</p></div><button class="secondary" id="steam-refresh" type="button">刷新状态</button></header>
+          <div class="input-layout steam-layout">
+            <div class="surface">
+              <div class="panel-heading"><h2>登录 Steam</h2></div>
+              <form method="post" id="steam-login" class="form-body">
+                <label class="field"><span>Steam 账号</span><input name="account_name" autocomplete="username" required></label>
+                <label class="field"><span>密码</span><input name="password" type="password" autocomplete="current-password" required></label>
+                <label class="checkbox"><input name="remember" type="checkbox" checked><span>记住登录</span></label>
+                <p class="hint">Windows 会加密保存记住的登录令牌。</p>
+                <div class="actions"><button class="primary" type="submit">登录并连接</button></div>
+              </form>
+              <form method="post" id="steam-guard" class="form-body divided" hidden>
+                <label class="field"><span>Steam Guard 验证码</span><input name="code" autocomplete="one-time-code" required></label>
+                <div class="actions"><button class="primary" type="submit">提交验证码</button></div>
+              </form>
+              <p id="steam-message" class="feedback" role="status" hidden></p>
+            </div>
+            <div class="surface">
+              <div class="panel-heading"><h2>仓库连接</h2></div>
+              <div class="form-body">
+                <div id="steam-state" class="account-state" aria-live="polite"></div>
+                <form id="steam-switch" class="stack"><label class="field"><span>已保存账号</span><select name="key" required></select></label><div class="actions"><button class="secondary" type="submit">切换账号</button></div></form>
+                <div class="actions"><button class="danger-quiet" id="steam-logout" type="button">退出并忘记当前账号</button></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section data-page="buff" hidden>
+          <header class="page-heading"><div><h1>BUFF 配料</h1><p>搜索命中目标磨损的在售材料，核对订单后购买。</p></div><a class="button secondary" href="/buff/records">查看购买记录</a></header>
+          <div class="input-layout">
+            <form id="buff-form" class="surface">
+              <div class="panel-heading"><h2>配料参数</h2></div>
+              <div class="form-body">
+                <div class="field"><label for="buff-target">目标皮肤</label><div class="autocomplete"><input id="buff-target" placeholder="搜索普通或 StatTrak™ 皮肤" required></div></div>
+                <div class="form-grid">
+                  <label class="field"><span>期望磨损</span><input class="number" id="buff-wear" inputmode="decimal" placeholder="如 0.120000" required></label>
+                  <label class="field"><span>精度</span><input class="number" id="buff-precision" value="0.000001" spellcheck="false" required></label>
+                </div>
+                <label class="field"><span>收货 Steam 账号</span><select id="buff-receiver"><option value="">请绑定 BUFF 账号</option></select></label>
+              </div>
+              <div class="panel-footer actions"><button class="primary" type="submit">搜索配料</button><button class="secondary" id="buff-repair" type="button" hidden>补齐上次购买</button><button class="secondary" id="buff-stop" type="button" hidden>停止</button></div>
+              <p id="buff-message" class="feedback" role="status" hidden></p>
+            </form>
+            <aside class="surface">
+              <div class="panel-heading"><h2>BUFF 账号</h2><span id="buff-status" class="muted">检查中</span></div>
+              <div class="form-body">
+                <button type="button" id="buff-edge" class="secondary">使用 Edge 登录 BUFF</button>
+                <div class="actions"><button class="quiet" type="button" id="buff-refresh">刷新绑定账号</button><button class="quiet" type="button" id="buff-verification">打开短信验证</button></div>
+                <details><summary>手动导入 Cookie</summary><form method="post" id="buff-cookie" class="stack details-body"><label class="field"><span>BUFF Cookie</span><input name="cookie" type="password" autocomplete="off" required></label><button class="secondary" type="submit">验证并保存</button></form></details>
+                <div class="actions"><button class="danger-quiet" type="button" id="buff-delete-cookie" hidden>删除 BUFF 会话</button></div>
+                <p id="buff-session-message" class="feedback inline-feedback" role="status" hidden></p>
+              </div>
+            </aside>
+          </div>
+          <section class="surface results"><div class="panel-heading"><h2>配料结果</h2><span id="buff-scope" class="muted"></span></div><div id="buff-results" aria-live="polite"></div></section>
+        </section>
+
+        <section data-page="records" hidden>
+          <header class="page-heading"><div><h1>购买记录</h1><p>查看已购材料。全部到货后，可核对库存并执行汰换。</p></div><button type="button" class="secondary" id="records-refresh">刷新记录</button></header>
+          <section class="surface"><div class="panel-heading"><h2>配料批次</h2><span id="records-count" class="muted"></span></div><p class="feedback" id="records-message" role="status" hidden></p><div id="records-list"></div></section>
+          <section class="surface results" id="record-detail" hidden></section>
+        </section>
+
+        <section data-page="database" hidden>
+          <header class="page-heading"><div><h1>数据库</h1><p>查询皮肤磨损范围、收藏品和武器箱。</p></div><button class="secondary" id="database-update" type="button">更新数据库</button></header>
+          <p id="database-message" class="feedback top-feedback" role="status" hidden></p>
+          <div class="catalog-layout">
+            <section class="surface catalog-index" aria-label="数据库目录">
+              <div class="panel-heading"><h2>目录</h2><span id="database-meta" class="muted"></span></div>
+              <div class="form-body catalog-form">
+                <div class="segments" id="catalog-modes" aria-label="目录类型"><button type="button" data-kind="skins" aria-pressed="false">皮肤</button><button type="button" data-kind="collections" aria-pressed="true">收藏品</button><button type="button" data-kind="cases" aria-pressed="false">武器箱</button></div>
+                <label class="field"><span class="sr-only" id="catalog-query-label">搜索收藏品</span><input id="catalog-query" type="search" placeholder="搜索收藏品"></label>
+              </div>
+              <div class="catalog-list" id="catalog-list"></div>
+            </section>
+            <section class="surface catalog-detail" id="catalog-detail" aria-live="polite"></section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog id="review-dialog" aria-labelledby="dialog-title">
+    <form method="dialog">
+      <div class="panel-heading"><h2 id="dialog-title"></h2><button class="quiet close-dialog" value="cancel" aria-label="关闭">×</button></div>
+      <div id="dialog-content" class="dialog-content"></div>
+      <div class="panel-footer actions"><button value="cancel" class="secondary" autofocus>取消</button><button value="confirm" id="dialog-confirm" class="primary">确认</button></div>
     </form>
-
-    <section id="special-result" class="result-zone hidden" aria-live="polite"></section>
-  </main>
-  <script src="/app.js"></script>
+  </dialog>
 </body>
 </html>

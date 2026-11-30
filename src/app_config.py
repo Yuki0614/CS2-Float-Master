@@ -1,20 +1,29 @@
-"""各独立命令共用的 config.py 加载与路径解析。"""
+"""源码和便携版共用的项目目录及 config.py 加载。"""
 
 from __future__ import annotations
 
-import importlib
+import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Iterable
 
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = (
+    Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
 
 
 def load_settings(required_names: Iterable[str]) -> ModuleType:
     """加载 config.py，并仅检查调用模块真正需要的配置项。"""
 
-    settings = importlib.import_module("config")
+    config_file = PROJECT_DIR / "config.py"
+    spec = importlib.util.spec_from_file_location("floatlab_config", config_file)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"无法加载配置文件: {config_file}")
+    settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(settings)
     missing = [name for name in required_names if not hasattr(settings, name)]
     if missing:
         raise ValueError("config.py 缺少配置: " + ", ".join(missing))

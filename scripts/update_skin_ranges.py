@@ -21,8 +21,12 @@ SOURCE_URLS = {
     "collections": f"{API_ROOT}/collections.json",
     "crates": f"{API_ROOT}/crates.json",
 }
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    from src.app_config import PROJECT_DIR
+else:
+    PROJECT_DIR = Path(__file__).resolve().parent.parent
 OUTPUT_PATH = PROJECT_DIR / "data" / "database" / "skin_wear_ranges.json"
+GC_KEYS_PATH = PROJECT_DIR / "data" / "database" / "gc_skin_keys.json"
 
 RARITY_ORDER = (
     "rarity_common_weapon",
@@ -235,6 +239,25 @@ def build_database(
     }
 
 
+def build_gc_keys(skin_items: object) -> dict[str, dict[str, int]]:
+    """Preserve the GC weapon and paint identifiers for inventory matching."""
+    if not isinstance(skin_items, list):
+        raise ValueError("上游 skins 数据必须是数组")
+    keys = {}
+    for item in skin_items:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        weapon = item.get("weapon") if isinstance(item.get("weapon"), dict) else {}
+        try:
+            def_index = int(weapon.get("weapon_id"))
+            paint_index = int(item.get("paint_index"))
+        except (TypeError, ValueError):
+            continue
+        if def_index > 0 and paint_index > 0:
+            keys[str(item["id"])] = {"def_index": def_index, "paint_index": paint_index}
+    return dict(sorted(keys.items()))
+
+
 def _download(url: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": "CS2-Float-WebUI/2.0"})
     with urllib.request.urlopen(request, timeout=90) as response:
@@ -248,6 +271,10 @@ def main() -> int:
         OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
         OUTPUT_PATH.write_text(
             json.dumps(database, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        GC_KEYS_PATH.write_text(
+            json.dumps(build_gc_keys(payloads["skins"]), ensure_ascii=False, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
         print(

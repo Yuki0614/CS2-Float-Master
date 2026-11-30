@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from .app_config import PROJECT_DIR
 
-DEFAULT_DATABASE_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "database" / "skin_wear_ranges.json"
-)
+
+DEFAULT_DATABASE_PATH = PROJECT_DIR / "data" / "database" / "skin_wear_ranges.json"
 EXTERIOR_SUFFIX = re.compile(
     r"\s*[\(（](?:"
     r"崭新出厂|略有磨损|久经沙场|破损不堪|战痕累累|"
@@ -53,6 +53,8 @@ class SkinRecord:
     crate_ids: tuple[str, ...]
     can_trade_up: bool
     outcome_ids: tuple[str, ...]
+    def_index: Optional[int] = None
+    paint_index: Optional[int] = None
 
     def public_dict(self) -> dict[str, Any]:
         return {
@@ -120,6 +122,13 @@ class SkinRangeDatabase:
 
         self._skins_by_id: dict[str, SkinRecord] = {}
         self._skins_by_name: dict[str, list[SkinRecord]] = {}
+        gc_keys_path = self.path.with_name("gc_skin_keys.json")
+        try:
+            gc_keys = json.loads(gc_keys_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            gc_keys = {}
+        if not isinstance(gc_keys, dict):
+            raise ValueError("GC 皮肤编号数据库格式不正确")
         raw_skins = payload.get("skins")
         if isinstance(raw_skins, list):
             for value in raw_skins:
@@ -127,6 +136,9 @@ class SkinRangeDatabase:
                     continue
                 rarity = value.get("rarity") if isinstance(value.get("rarity"), dict) else {}
                 rank_value = rarity.get("rank")
+                gc_key = gc_keys.get(str(value["id"]), {})
+                if not isinstance(gc_key, dict):
+                    gc_key = {}
                 record = SkinRecord(
                     id=str(value["id"]),
                     name=str(value["name"]),
@@ -143,6 +155,8 @@ class SkinRangeDatabase:
                     crate_ids=tuple(str(item) for item in value.get("crate_ids", [])),
                     can_trade_up=bool(value.get("can_trade_up")),
                     outcome_ids=tuple(str(item) for item in value.get("outcome_ids", [])),
+                    def_index=int(gc_key["def_index"]) if gc_key.get("def_index") else None,
+                    paint_index=int(gc_key["paint_index"]) if gc_key.get("paint_index") else None,
                 )
                 self._skins_by_id[record.id] = record
                 key = normalize_skin_name(record.name).casefold()
@@ -189,7 +203,7 @@ class SkinRangeDatabase:
             raise ValueError(f"皮肤数据库中找不到“{identifier_or_name}”")
         return result
 
-    def search_skins(self, query: str = "", limit: int = 30) -> list[SkinRecord]:
+    def search_skins(self, query: str = "", limit: int | None = 30) -> list[SkinRecord]:
         query_key = normalize_skin_name(query).casefold()
         values = list(self._skins_by_id.values())
         if query_key:
@@ -201,7 +215,7 @@ class SkinRangeDatabase:
                     skin.name,
                 )
             )
-        return values[: max(1, min(int(limit), 200))]
+        return values if limit is None else values[: max(1, min(int(limit), 200))]
 
     def collection(self, collection_id: str) -> Optional[dict[str, Any]]:
         return self._collections_by_id.get(str(collection_id))

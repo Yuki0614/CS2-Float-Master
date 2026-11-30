@@ -6,10 +6,11 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional, Sequence
+from typing import Any, Callable, Iterable, Optional, Sequence
 
 from .float_calculator import (
     WearItem,
+    SearchCancelled,
     calculate_output_float,
     find_combo,
     float32,
@@ -25,6 +26,7 @@ SOUVENIR_PATTERN = re.compile(r"^\s*(?:纪念品|Souvenir)\s+", re.IGNORECASE)
 SPECIAL_SEARCH_WINDOW_SIZE = 30
 SPECIAL_SEARCH_WINDOW_STEP = 5
 SPECIAL_SEARCH_MAX_WINDOW_SIZE = 50
+SPECIAL_SEARCH_ROLL_STEP = 20
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class ResolvedInput:
     skin: SkinRecord
     item: WearItem
     variant: str
+    asset_id: str = ""
 
 
 def exterior_name(value: float) -> str:
@@ -102,6 +105,7 @@ def resolve_inputs(
                     input_max=float32(skin.maximum),
                 ),
                 variant=_variant(name),
+                asset_id=str(entry.get("asset_id") or "").strip(),
             )
         )
     return resolved
@@ -112,16 +116,19 @@ def parse_inventory_text(text: str) -> list[dict[str, str]]:
     if not lines:
         raise ValueError("请先粘贴“名称<Tab>磨损”列表")
     first = [part.strip() for part in lines[0].split("\t")]
-    if first == ["名称", "磨损"]:
+    if first in (["名称", "磨损"], ["名称", "磨损", "物品ID"]):
         lines = lines[1:]
     entries: list[dict[str, str]] = []
     for line_number, line in enumerate(lines, 1):
-        fields = line.rsplit("\t", 1)
-        if len(fields) != 2 or not fields[0].strip() or not fields[1].strip():
+        fields = line.split("\t")
+        if len(fields) not in (2, 3) or not fields[0].strip() or not fields[1].strip():
             raise ValueError(
-                f"列表第 {line_number} 行格式错误，应为“皮肤名称<Tab>磨损”"
+                f"列表第 {line_number} 行格式错误，应为“皮肤名称<Tab>磨损<Tab>物品ID”"
             )
-        entries.append({"name": fields[0].strip(), "wear": fields[1].strip()})
+        asset_id = fields[2].strip() if len(fields) == 3 else ""
+        if asset_id and not asset_id.isdecimal():
+            raise ValueError(f"列表第 {line_number} 行的物品ID必须是数字")
+        entries.append({"name": fields[0].strip(), "wear": fields[1].strip(), "asset_id": asset_id})
     if not entries:
         raise ValueError("列表中没有皮肤记录")
     return entries
@@ -241,9 +248,16 @@ def search_special(
     target_skin_value: Optional[str] = None,
     output_min_value: Optional[object] = None,
     output_max_value: Optional[object] = None,
+    max_groups: Optional[int] = None,
+    rolling_window: bool = False,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> dict[str, Any]:
     if len(inputs) < 10:
         raise ValueError(f"特殊磨损搜索至少需要 10 件皮肤，当前为 {len(inputs)} 件")
+    if max_groups is not None and max_groups < 1:
+        raise ValueError("组合数量上限必须至少为 1")
+    if should_stop is not None and should_stop():
+        raise SearchCancelled("计算已停止")
     try:
         precision = float(precision_value)
     except (TypeError, ValueError) as exc:
@@ -312,6 +326,8 @@ def search_special(
 
     # Keep the legacy CLI behaviour: remove each hit before searching again.
     while len(remaining) >= 10:
+        if should_stop is not None and should_stop():
+            raise SearchCancelled("计算已停止")
         current_positions = {
             value.position: index
             for index, value in enumerate(remaining, start=1)
@@ -322,42 +338,59 @@ def search_special(
         selected: Optional[list[ResolvedInput]] = None
         match = None
         matched_window_size = 0
+        matched_window_start = 0
         for values in candidate_groups:
-            window_limit = min(len(values), SPECIAL_SEARCH_MAX_WINDOW_SIZE)
-            window_size = min(SPECIAL_SEARCH_WINDOW_SIZE, window_limit)
-            while True:
-                window = values[:window_size]
+            window_starts = range(0, len(values), SPECIAL_SEARCH_ROLL_STEP) if rolling_window else (0,)
+            for window_start in window_starts:
+                if should_stop is not None and should_stop():
+                    raise SearchCancelled("计算已停止")
+                available = len(values) - window_start
+                if available < 10:
+                    break
+                window_limit = min(available, SPECIAL_SEARCH_MAX_WINDOW_SIZE)
+                initial_window_size = (
+                    SPECIAL_SEARCH_WINDOW_SIZE
+                    if window_start == 0
+                    else SPECIAL_SEARCH_WINDOW_SIZE + SPECIAL_SEARCH_WINDOW_STEP
+                )
+                window_size = min(initial_window_size, window_limit)
+                while True:
+                    window = values[window_start : window_start + window_size]
 
-                def validator(indices: tuple[int, ...]) -> bool:
-                    if target_skin is None:
-                        return True
-                    return any(
-                        target_skin.id in window[index].skin.outcome_ids
-                        for index in indices
+                    def validator(indices: tuple[int, ...]) -> bool:
+                        if target_skin is None:
+                            return True
+                        return any(
+                            target_skin.id in window[index].skin.outcome_ids
+                            for index in indices
+                        )
+
+                    outcome = find_combo(
+                        [value.item for value in window],
+                        target=target_float,
+                        precision=precision,
+                        combo_size=10,
+                        upper_bound=upper_bound,
+                        wear_ranges=ranges,
+                        combination_validator=validator,
+                        should_stop=should_stop,
                     )
-
-                outcome = find_combo(
-                    [value.item for value in window],
-                    target=target_float,
-                    precision=precision,
-                    combo_size=10,
-                    upper_bound=upper_bound,
-                    wear_ranges=ranges,
-                    combination_validator=validator,
-                )
-                searched += outcome.candidates_checked
-                searched_inventory += len(window)
-                if outcome.match is not None:
-                    selected = [window[index] for index in outcome.match.indices]
-                    match = outcome.match
-                    matched_window_size = window_size
+                    searched += outcome.candidates_checked
+                    searched_inventory += len(window)
+                    if outcome.match is not None:
+                        selected = [window[index] for index in outcome.match.indices]
+                        match = outcome.match
+                        matched_window_size = window_size
+                        matched_window_start = window_start + 1
+                        break
+                    if window_size >= window_limit:
+                        break
+                    window_size = min(
+                        window_size + SPECIAL_SEARCH_WINDOW_STEP,
+                        window_limit,
+                    )
+                if selected is not None:
                     break
-                if window_size >= window_limit:
-                    break
-                window_size = min(
-                    window_size + SPECIAL_SEARCH_WINDOW_STEP,
-                    window_limit,
-                )
             if selected is not None:
                 break
 
@@ -371,6 +404,7 @@ def search_special(
                 "result_float": match.result_float,
                 "difference": match.difference,
                 "window_used": matched_window_size,
+                "window_start": matched_window_start,
                 "items": [
                     {
                         "position": current_positions[value.position],
@@ -378,6 +412,9 @@ def search_special(
                         "name": value.skin.name,
                         "wear": value.wear_text,
                         "rarity": value.skin.rarity_name,
+                        "asset_id": value.asset_id,
+                        "rarity_rank": value.skin.rarity_rank,
+                        "variant": value.variant,
                     }
                     for value in selected
                 ],
@@ -386,6 +423,8 @@ def search_special(
         )
         selected_positions = {value.position for value in selected}
         remaining = [value for value in remaining if value.position not in selected_positions]
+        if max_groups is not None and len(matches) >= max_groups:
+            break
 
     if not matches:
         raise ValueError(
@@ -393,7 +432,10 @@ def search_special(
             "可适当放宽精度或补充库存"
         )
 
-    stop_reason = "剩余库存不足 10 件" if len(remaining) < 10 else "剩余库存中没有符合目标区间的有效组合"
+    if max_groups is not None and len(matches) >= max_groups:
+        stop_reason = f"已找到 {len(matches)} 组有效合成组合，按要求停止搜索"
+    else:
+        stop_reason = "剩余库存不足 10 件" if len(remaining) < 10 else "剩余库存中没有符合目标区间的有效组合"
     return {
         "target_skin": target_skin.public_dict() if target_skin else None,
         "target_float": target_float,

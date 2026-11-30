@@ -1,0 +1,17 @@
+{
+  "name": "cs2-float-master-gc-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local CS2 Game Coordinator bridge for CS2 Float Master",
+  "dependencies": {
+    "globaloffensive": "^3.1.0",
+    "protobufjs": "^7.6.6",
+    "steam-user": "^5.3.0"
+  },
+  "overrides": {
+    "steam-user": {
+      "adm-zip": "^0.6.1",
+      "steam-appticket": "^2.0.1"
+    }
+  }
+}

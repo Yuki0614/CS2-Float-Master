@@ -67,6 +67,15 @@ class SearchOutcome:
     seconds: float
 
 
+class SearchCancelled(Exception):
+    """Raised when a caller asks an in-progress combination search to stop."""
+
+
+def _raise_if_cancelled(should_stop: Optional[Callable[[], bool]]) -> None:
+    if should_stop is not None and should_stop():
+        raise SearchCancelled("计算已停止")
+
+
 @dataclass(frozen=True)
 class GroupResult:
     group_number: int
@@ -242,6 +251,46 @@ def _normalized_item_value(item: WearItem, wear_ranges: WearRanges) -> float:
     return float32(input_offset / input_width)
 
 
+def _output_from_normalized_total(
+    normalized_total: float, count: int, wear_ranges: WearRanges,
+) -> float:
+    output_width = float32(wear_ranges.output_max - wear_ranges.output_min)
+    normalized_average = float32(normalized_total / float32(count))
+    scaled_output = float32(normalized_average * output_width)
+    return float32(wear_ranges.output_min + scaled_output)
+
+
+def output_interval_is_reachable(
+    lower: Decimal, upper: Decimal, wear_ranges: WearRanges, combo_size: int = 10,
+) -> bool:
+    """Check the final float32 sum/average/output mapping, independent of inventory.
+
+    The mapping is monotone over nonnegative float32 totals in [0, combo_size].
+    A binary search finds the first output at or above the inclusive lower bound;
+    it must also be below the exclusive upper bound. Passing this necessary check
+    does not imply that the inventory can supply a corresponding combination.
+    """
+    if not lower.is_finite() or not upper.is_finite() or lower >= upper:
+        return False
+    if combo_size <= 0:
+        raise ValueError("COMBO_SIZE 必须大于 0")
+
+    def output(bits: int) -> Decimal:
+        total = struct.unpack("<f", struct.pack("<I", bits))[0]
+        return Decimal.from_float(_output_from_normalized_total(total, combo_size, wear_ranges))
+
+    start = 0
+    end = struct.unpack("<I", struct.pack("<f", float32(combo_size)))[0]
+    while start < end:
+        middle = (start + end) // 2
+        if output(middle) < lower:
+            start = middle + 1
+        else:
+            end = middle
+    first = output(start)
+    return lower <= first < upper
+
+
 def calculate_output_float(
     values: Iterable[Union[float, WearItem]],
     wear_ranges: Optional[WearRanges] = None,
@@ -255,7 +304,6 @@ def calculate_output_float(
     if wear_ranges is None:
         wear_ranges = WearRanges(0.0, 1.0, 0.0, 1.0)
 
-    output_width = float32(wear_ranges.output_max - wear_ranges.output_min)
     normalized_total = float32(0.0)
     for value in raw_values:
         item = (
@@ -266,11 +314,7 @@ def calculate_output_float(
         normalized = _normalized_item_value(item, wear_ranges)
         normalized_total = float32(normalized_total + normalized)
 
-    normalized_average = float32(
-        normalized_total / float32(len(raw_values))
-    )
-    scaled_output = float32(normalized_average * output_width)
-    return float32(wear_ranges.output_min + scaled_output)
+    return _output_from_normalized_total(normalized_total, len(raw_values), wear_ranges)
 
 
 def calculate_float32_average(values: Iterable[float]) -> float:
@@ -314,10 +358,12 @@ def _safe_real_sum_radius(
 
 
 def _subset_entries(
-    values: Sequence[float], count: int
+    values: Sequence[float], count: int, should_stop: Optional[Callable[[], bool]] = None
 ) -> Tuple[List[float], List[Tuple[int, ...]]]:
     entries: List[Tuple[float, Tuple[int, ...]]] = []
-    for indices in itertools.combinations(range(len(values)), count):
+    for index, indices in enumerate(itertools.combinations(range(len(values)), count)):
+        if index % 1024 == 0:
+            _raise_if_cancelled(should_stop)
         real_sum = sum(values[index] for index in indices)
         entries.append((real_sum, indices))
     entries.sort(key=lambda entry: entry[0])
@@ -332,10 +378,12 @@ def find_combo(
     upper_bound: Optional[float] = None,
     wear_ranges: Optional[WearRanges] = None,
     combination_validator: Optional[Callable[[Tuple[int, ...]], bool]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> SearchOutcome:
     """折半搜索一组组合；结果只能位于目标下限及其精度上限之间。"""
 
     started = time.perf_counter()
+    _raise_if_cancelled(should_stop)
     # 调用方传入的 target 已经是向上转换后的 float32 下限。
     target = float32(target)
     if combo_size <= 0:
@@ -374,22 +422,31 @@ def find_combo(
     for left_count in range(left_count_min, left_count_max + 1):
         right_count = combo_size - left_count
         if right_count not in right_cache:
-            right_cache[right_count] = _subset_entries(right_values, right_count)
+            right_cache[right_count] = _subset_entries(
+                right_values, right_count, should_stop
+            )
 
     closest: Optional[Combo] = None
     candidates_checked = 0
 
     for left_count in range(left_count_min, left_count_max + 1):
+        _raise_if_cancelled(should_stop)
         right_count = combo_size - left_count
         right_sums, right_indices = right_cache[right_count]
 
-        for left_indices in itertools.combinations(range(len(left_values)), left_count):
+        for left_index, left_indices in enumerate(
+            itertools.combinations(range(len(left_values)), left_count)
+        ):
+            if left_index % 128 == 0:
+                _raise_if_cancelled(should_stop)
             left_sum = sum(left_values[index] for index in left_indices)
             wanted_right = target_total - left_sum
             begin = bisect.bisect_left(right_sums, wanted_right - radius)
             end = bisect.bisect_right(right_sums, wanted_right + radius)
 
-            for position in range(begin, end):
+            for candidate_index, position in enumerate(range(begin, end)):
+                if candidate_index % 64 == 0:
+                    _raise_if_cancelled(should_stop)
                 combined_indices = left_indices + tuple(
                     split + index for index in right_indices[position]
                 )

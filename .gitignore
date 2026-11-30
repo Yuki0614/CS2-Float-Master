@@ -1,18 +1,12 @@
-# Python bytecode and interpreter caches
 __pycache__/
+.pytest_cache/
 *.py[cod]
-
-# Manually supplied inventory files
-data/input/*
-!data/input/.gitkeep
-
-# Files generated while extracting and calculating float combinations
-data/output/*
-!data/output/.gitkeep
-!data/output/results/
-data/output/results/*
-!data/output/results/.gitkeep
-
-# 个人使用脚本
-scripts/buff/buff_全部同价重上架.user.js
-scripts/buff/BUFF特殊磨损备注预设.txt
+.venv/
+node_modules/
+/data/private/
+/buff_auto_buy/runtime/
+BUFFBrowser/
+steam_gc_token.bin
+buff_recipes.db
+buff_recipes.db-wal
+buff_recipes.db-shm
