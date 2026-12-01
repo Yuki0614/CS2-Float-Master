@@ -6,6 +6,12 @@ CS2 Float Master is a Windows web app for calculating CS2 trade-ups, connecting 
 
 ## Quick start
 
+### Windows portable edition
+
+Download the Windows x64 ZIP from [GitHub Releases](https://github.com/Yuki0614/CS2-Float-Master/releases/latest). Extract the entire ZIP, then double-click `Start CS2 Float Master.cmd`. The archive includes Python and Node.js. The launcher chooses an available port and opens your browser. Browser-based BUFF sign-in requires Microsoft Edge. Press Ctrl+C to stop the workbench.
+
+### Run from source
+
 - Python 3.10 or later
 - Node.js 22 or later, with npm
 - Microsoft Edge for browser-based BUFF sign-in
@@ -17,6 +23,18 @@ Open PowerShell in the project directory and run the following command.
 ```
 
 The script installs the Steam GC bridge dependencies if needed and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
+
+To build the portable package on Windows, run `py -m scripts.build_portable --version 1.0.0`. The ZIP and its SHA-256 checksum will be written to `dist/`.
+
+## Screenshots
+
+The target-float trade-up page uses an example inventory to show a target preview, matching materials, and possible outputs.
+
+![Target-float trade-up page with target, materials, and possible outputs](docs/screenshots/target-float-tradeup.png)
+
+The skin catalog lists each collection's skins, rarities, and float ranges.
+
+![Skin catalog with a collection and its float ranges](docs/screenshots/skin-catalog.png)
 
 ## Features
 

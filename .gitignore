@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .venv/
 node_modules/
+/dist/
 /data/private/
 /buff_auto_buy/runtime/
 BUFFBrowser/

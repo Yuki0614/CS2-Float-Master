@@ -6,6 +6,12 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 
 ## 快速启动
 
+### Windows 便携版
+
+从 [GitHub Releases](https://github.com/Yuki0614/CS2-Float-Master/releases/latest) 下载 Windows x64 ZIP，完整解压后双击 `Start CS2 Float Master.cmd`。包内自带 Python 和 Node.js，启动器会选用空闲端口并打开浏览器。使用 BUFF 浏览器登录时需要 Microsoft Edge。按 Ctrl+C 停止工作台。
+
+### 从源码运行
+
 - Python 3.10 或更新版本
 - Node.js 22 或更新版本，以及 npm
 - 使用浏览器登录 BUFF 时需要 Microsoft Edge
@@ -17,6 +23,18 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 ```
 
 脚本会在缺少依赖时安装 Steam GC 桥接组件，并打开 [本地工作台](http://127.0.0.1:8776/)。按 Ctrl+C 停止服务。如果 8776 已被占用，可以指定其他空闲端口，例如运行 `.\start.ps1 -Port 8777`，并打开 [对应地址](http://127.0.0.1:8777/)。
+
+如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.0.0`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
+
+## 使用示意
+
+特殊磨损合成使用示例库存，展示目标预览、组合和可能产物。
+
+![特殊磨损合成页面的目标预览、材料组合及可能产物](docs/screenshots/target-float-tradeup.png)
+
+皮肤数据库展示收藏品中的皮肤、品质和磨损范围。
+
+![皮肤数据库中的收藏品与磨损范围](docs/screenshots/skin-catalog.png)
 
 ## 功能
 
