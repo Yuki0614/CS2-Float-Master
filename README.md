@@ -22,7 +22,7 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 .\start.ps1
 ```
 
-脚本会在缺少依赖时安装 Steam GC 桥接组件，并打开 [本地工作台](http://127.0.0.1:8776/)。按 Ctrl+C 停止服务。如果 8776 已被占用，可以指定其他空闲端口，例如运行 `.\start.ps1 -Port 8777`，并打开 [对应地址](http://127.0.0.1:8777/)。
+脚本会在缺少依赖时安装 Python 和 Steam GC 桥接组件所需的库，并打开 [本地工作台](http://127.0.0.1:8776/)。按 Ctrl+C 停止服务。如果 8776 已被占用，可以指定其他空闲端口，例如运行 `.\start.ps1 -Port 8777`，并打开 [对应地址](http://127.0.0.1:8777/)。
 
 如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.0.0`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
 
@@ -42,7 +42,7 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 | --- | --- |
 | 特殊磨损合成 | 选择仓库账号和目标皮肤，输入期望磨损与精度。查看组合中的材料、库存来源、可能产物和出货概率，核对后可提交 Steam GC 汰换。 |
 | Steam GC | 使用 Steam 账号和密码登录，按提示完成 Steam Guard 验证。可切换已保存的仓库账号，也可退出并移除当前账号的令牌。 |
-| BUFF 配料 | 在专用 Edge 窗口登录 BUFF，或手动导入 Cookie。搜索在售材料，选择收货 Steam 账号，核对挂单和金额后确认购买。购买后在 BUFF 手机端发送报价。 |
+| BUFF 配料 | 搜索在售材料并选择收货 Steam 账号。确认前可逐件选择 BUFF 返回的可用支付方式，并核对含手续费的总价。根据提示打开付款页面或扫码，付完后点击「核对付款」，再到 BUFF 手机端发送报价。 |
 | 购买记录 | 查看已确认付款的材料和汰换结果。十件材料全部到货后，可核对库存并执行汰换。执行时需要在 Steam GC 页面保存该收货账号。 |
 | 数据库 | 搜索皮肤、收藏品与武器箱，查看磨损范围，并在线更新目录。 |
 | 指定 10 合 1 | 手动输入或批量粘贴十件饰品的名称和磨损，计算可能产物、产物磨损和出货概率。批量粘贴时每行填写一件饰品的名称和磨损。 |
@@ -60,7 +60,7 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 在项目根目录运行以下命令。
 
 ```powershell
-py -m pip install pytest
+py -m pip install -r requirements.txt pytest
 py -m pytest -q
 npm.cmd --prefix gc_bridge ci
 node --test 'gc_bridge/*.test.js'

@@ -67,12 +67,12 @@ class Review:
     recipe: Recipe
     receiver: str
     gateway: BuffGateway
-    payments: tuple[PurchasePlan, ...]
+    payments: tuple[tuple[PurchasePlan, ...], ...]
     expires_at: float
 
     @property
     def total(self) -> int:
-        return sum(payment.final_price_cents for payment in self.payments)
+        return sum(options[0].final_price_cents for options in self.payments)
 
 
 class RecipeService:
@@ -355,6 +355,8 @@ class RecipeService:
                 raise ValueError("当前配料结果已失效，请重新搜索")
             if recipe.receiver and recipe.receiver != receiver:
                 raise ValueError("补单必须使用原收货账号")
+            if any(row.get("payment_pending") for row in (self.last_purchase() or {}).get("pending", [])):
+                raise ValueError("上一组有订单待付款，请完成付款并点击「核对付款」")
             gateway = self._gateway(self.buyer.config())
             self._load_accounts(gateway)
             account = next((row for row in self._accounts if row["steam_id"] == receiver), None)
@@ -382,10 +384,7 @@ class RecipeService:
             payments = []
             for row in rows:
                 try:
-                    payment = gateway.purchase_preview(self._target(row, receiver), row.listing)
-                    if payment.final_price_cents < 0:
-                        raise ValueError("BUFF 预检返回了无效应付金额")
-                    payments.append(payment)
+                    payments.append(gateway.purchase_options(self._target(row, receiver), row.listing))
                 except BuffCandidateUnavailable as exc:
                     self._excluded.add(row.listing.order_id)
                     raise BuffCandidateUnavailable(f"{row.goods.name}：{exc}。可重新搜索其他挂单。") from exc
@@ -396,18 +395,23 @@ class RecipeService:
             review = Review(uuid4().hex, verified_recipe, receiver, gateway, tuple(payments), time.monotonic() + PREVIEW_LIFETIME)
             self._review = review
             return {"token": review.token, "price_cents": review.total, "count": len(rows), "receiver": receiver,
-                    "label": account["label"], "seconds": PREVIEW_LIFETIME}
+                    "label": account["label"], "seconds": PREVIEW_LIFETIME,
+                    "items": [{"name": row.goods.name, "wear": row.wear_text,
+                               "methods": [{"code": plan.pay_method, "name": plan.method_name,
+                                            "price_cents": plan.final_price_cents} for plan in options]}
+                              for row, options in zip(rows, review.payments, strict=True)]}
         except BuffAuthenticationError:
             self._expire_session()
             raise
         finally:
             self._finish()
 
-    def _confirm_orders(self, gateway: BuffGateway, order_ids: dict[str, str], receiver: str) -> set[str]:
+    def _check_orders(self, gateway: BuffGateway, order_ids: dict[str, str], receiver: str, *,
+                      wait_for_payment: bool) -> tuple[set[str], set[str]]:
         deadline = time.monotonic() + 15
         confirmed: set[str] = set()
-        while order_ids.keys() - confirmed:
-            outstanding = order_ids.keys() - confirmed
+        closed: set[str] = set()
+        while outstanding := order_ids.keys() - confirmed - closed:
             url = BILL_ORDER_INFO_URL + "?" + urlencode({"bill_orders": ",".join(sorted(outstanding))})
             result = gateway._ok(gateway.request_json(url, referer=BUY_HISTORY), "交易订单查询")
             items = result.get("items")
@@ -420,21 +424,81 @@ class RecipeService:
                         or order.get("game") != "csgo" or str(order.get("sell_order_id")) != order_ids[order_id]):
                     continue
                 state, mode, progress = order.get("state"), order.get("mode"), order.get("progress")
-                if state == "SUCCESS" or (mode in BUYER_MODES and progress != 309 and order.get("is_seller_asked_to_send_offer") is not True
+                if state in {"FAIL", "CANCELLED", "CANCELED", "CLOSED"} or progress in {104, 105, 106}:
+                    closed.add(order_id)
+                elif state == "SUCCESS" or (mode in BUYER_MODES and progress != 309 and order.get("is_seller_asked_to_send_offer") is not True
                         and order.get("type") != 6 and (progress == 305 or mode == 5 and state == "TO_DELIVER")):
                     confirmed.add(order_id)
                 elif state == "PAYING" or progress in {102, 103}:
                     paying = True
-            if not paying or time.monotonic() >= deadline or self._stop.wait(1):
+            if not wait_for_payment or not paying or time.monotonic() >= deadline or self._stop.wait(1):
                 break
-        return confirmed
+        return confirmed, closed
 
-    def purchase(self, token: str, *, progress: Callable[[str], None] = lambda _message: None) -> dict:
+    def _settle_purchase(self, gateway: BuffGateway, journal: dict, pending: list[dict], *,
+                         problem: str = "", wait_for_payment: bool = False) -> dict:
+        store = self.buyer.store
+        known_ids = {row["bill_id"]: row["order_id"] for row in pending if row.get("bill_id")}
+        confirmed, closed = set(), set()
+        if known_ids:
+            try:
+                confirmed, closed = self._check_orders(gateway, known_ids, journal["receiver"],
+                                                       wait_for_payment=wait_for_payment)
+            except ValueError as exc:
+                if isinstance(exc, BuffAuthenticationError):
+                    self._expire_session()
+                problem = problem or str(exc)
+        paid = [row for row in pending if row.get("bill_id") in confirmed]
+        settled = confirmed | closed
+        unknown = [row for row in pending if row.get("bill_id") not in settled]
+        journal["orders"].extend(paid)
+        journal["pending"] = unknown
+        journal["uncertain"] = unknown[0] if unknown else None
+        messages = [problem] if problem else []
+        if closed:
+            messages.append(f"{len(closed)} 笔订单已关闭")
+        if unknown:
+            messages.append(f"还有 {len(unknown)} 笔订单待付款或核对，请查看 BUFF 购买记录")
+        elif journal["orders"]:
+            messages.append("请在 BUFF 手机端购买记录中手动发送报价")
+        journal["message"] = "。".join(messages) or "本轮没有提交订单"
+        store.finish_recipe_orders([row["order_id"] for row in paid], journal,
+                                   closed_order_ids=[known_ids[bill_id] for bill_id in closed])
+        for row in paid:
+            store.event("info", f"BUFF 配料已购买 {row['name']} · {row['order_id']} · 交易订单 {row['bill_id']}")
+        return journal
+
+    def recheck_purchase(self) -> dict:
+        self._start("recheck")
+        try:
+            journal = self.last_purchase() or {}
+            pending = journal.get("pending", [])
+            if not any(row.get("bill_id") for row in pending):
+                raise ValueError("没有可以核对付款的订单")
+            return self._settle_purchase(self._gateway(self.buyer.config()), journal, pending)
+        finally:
+            self._finish()
+
+    def purchase(self, token: str, *, pay_methods: list[int] | None = None,
+                 progress: Callable[[str], None] = lambda _message: None) -> dict:
         self._start("purchase")
         try:
             review = self._review
             if review is None or review.token != token or time.monotonic() >= review.expires_at:
                 raise ValueError("购买预检已失效，请重新预检并确认")
+            if pay_methods is None:
+                defaults = [options[0] for options in review.payments]
+                if any(not plan.uses_buff_funds for plan in defaults):
+                    raise ValueError("请确认每件材料的支付方式后再下单")
+                pay_methods = [plan.pay_method for plan in defaults]
+            if not isinstance(pay_methods, list) or len(pay_methods) != len(review.payments):
+                raise ValueError("请为每件材料选择一种预检提供的支付方式")
+            payments: list[PurchasePlan] = []
+            for code, options in zip(pay_methods, review.payments, strict=True):
+                payment = next((plan for plan in options if plan.pay_method == code), None) if type(code) is int else None
+                if payment is None:
+                    raise ValueError("预检没有提供所选的支付方式")
+                payments.append(payment)
             self._review = None
             self._recipe = None
             recipe, receiver = review.recipe, review.receiver
@@ -449,14 +513,16 @@ class RecipeService:
             journal.setdefault("receiver_label", next((a["label"] for a in self._accounts if a["steam_id"] == receiver), receiver))
             rows = recipe.solution.materials[recipe.fixed_count:]
             pending = []
+            checkouts = []
             problem = ""
-            for index, (row, payment) in enumerate(zip(rows, review.payments, strict=True), 1):
+            for index, (row, payment) in enumerate(zip(rows, payments, strict=True), 1):
                 if self._stop.is_set():
                     problem = "已停止提交剩余挂单"
                     break
                 progress(f"提交整组购买 · {index}/{len(rows)} · {row.goods.name}")
                 attempt = {**row.public(), "skin_id": row.goods.skin.id, "variant": row.goods.variant,
-                           "asset_id": row.asset_id, "paint_seed": row.paint_seed, "price_cents": payment.final_price_cents}
+                           "asset_id": row.asset_id, "paint_seed": row.paint_seed, "price_cents": payment.final_price_cents,
+                           "payment_method": payment.method_name}
                 if not store.claim_recipe_order(row.listing.order_id, {**journal, "pending": [*pending, attempt],
                                                                      "uncertain": attempt}):
                     problem = "挂单已提交过，已停止提交剩余挂单"
@@ -469,6 +535,8 @@ class RecipeService:
                     if str(order.get("buyer_steamid")) != receiver or not order.get("id"):
                         raise ValueError("下单响应未核实交易订单或收货账号")
                     attempt["bill_id"] = str(order["id"])
+                    if order.get("state") == "PAYING" and not payment.uses_buff_funds:
+                        attempt["payment_pending"] = True
                     store.set_setting(RECIPE_JOURNAL, journal)
                 except ValueError as exc:
                     if isinstance(exc, BuffAuthenticationError):
@@ -476,30 +544,25 @@ class RecipeService:
                     problem = str(exc)
                     store.event("error", f"BUFF 配料订单 {row.listing.order_id} 待核对：{exc}")
                     break
-            known_ids = {attempt["bill_id"]: attempt["order_id"] for attempt in pending if attempt.get("bill_id")}
-            confirmed = set()
-            if known_ids:
-                progress(f"核对整组中已提交的 {len(known_ids)} 笔订单…")
-                try:
-                    confirmed = self._confirm_orders(review.gateway, known_ids, receiver)
-                except ValueError as exc:
-                    if isinstance(exc, BuffAuthenticationError):
-                        self._expire_session()
-                    problem = problem or str(exc)
-            paid = [attempt for attempt in pending if attempt.get("bill_id") in confirmed]
-            unknown = [attempt for attempt in pending if attempt.get("bill_id") not in confirmed]
-            journal["orders"].extend(paid)
-            journal["pending"] = unknown
-            journal["uncertain"] = unknown[0] if unknown else None
-            if unknown:
-                journal["message"] = (problem + "。" if problem else "") + f"还有 {len(unknown)} 笔订单待核对，请查看 BUFF 购买记录"
-            elif paid:
-                journal["message"] = (problem + "。" if problem else "") + "请在 BUFF 手机端购买记录中手动发送报价"
-            else:
-                journal["message"] = problem or "本轮没有提交订单"
-            store.finish_recipe_orders([attempt["order_id"] for attempt in paid], journal)
-            for attempt in paid:
-                store.event("info", f"BUFF 配料已购买 {attempt['name']} · {attempt['order_id']} · 交易订单 {attempt['bill_id']}")
-            return journal
+                timeout = order.get("pay_expire_timeout")
+                if (order.get("state") == "PAYING" and isinstance(timeout, (int, float)) and timeout > 0
+                        and not self._stop.is_set()):
+                    try:
+                        checkout = review.gateway.start_order_payment(attempt["bill_id"], referer=BUY_HISTORY)
+                    except ValueError as exc:
+                        if isinstance(exc, BuffAuthenticationError):
+                            self._expire_session()
+                        problem = str(exc)
+                        break
+                    if checkout:
+                        attempt["payment_pending"] = True
+                        checkouts.append({**checkout, "bill_id": attempt["bill_id"], "name": row.goods.name,
+                                          "price_cents": payment.final_price_cents, "method": payment.method_name})
+                        store.set_setting(RECIPE_JOURNAL, journal)
+            progress("核对已提交订单的付款状态…")
+            result = self._settle_purchase(review.gateway, journal, pending, problem=problem, wait_for_payment=not checkouts)
+            outstanding = {row.get("bill_id") for row in result["pending"]}
+            checkouts = [checkout for checkout in checkouts if checkout["bill_id"] in outstanding]
+            return {**result, "checkouts": checkouts} if checkouts else result
         finally:
             self._finish()

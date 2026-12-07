@@ -7,12 +7,16 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from base64 import b64encode
 from email.utils import parsedate_to_datetime
 from http.cookies import SimpleCookie
+from io import BytesIO
 from typing import Any
-from urllib.parse import unquote, urlencode
+from urllib.parse import unquote, urlencode, urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+import segno
 
 from .store import Store
 
@@ -29,8 +33,9 @@ INVENTORY_URL_TEMPLATE = (
 BUY_PREVIEW_URL = "https://buff.163.com/api/market/goods/buy/preview"
 BUY_URL = "https://buff.163.com/api/market/goods/buy"
 BILL_ORDER_INFO_URL = "https://buff.163.com/api/market/bill_order/batch/info"
+BILL_ORDER_PAY_URL = "https://buff.163.com/api/market/bill_order/page_pay"
 ASK_SELLER_OFFER_URL = "https://buff.163.com/api/market/bill_order/ask_seller_to_send_offer"
-BUFF_AVAILABLE_FUNDS_METHOD = 100
+BUFF_AVAILABLE_FUNDS_METHODS = (100, 87)
 
 
 class BuffAuthenticationError(ValueError):
@@ -127,12 +132,17 @@ class Listing:
 
 @dataclass(frozen=True)
 class PurchasePlan:
-    """通过预检后、仅允许 BUFF 可用资金支付的一笔下单计划。"""
+    """一笔挂单预检返回的支付选项和对应下单参数。"""
 
     final_price_cents: int
     pay_method: int
     passback_params: str
     cdkey_id: str
+    method_name: str = "BUFF可用资金"
+
+    @property
+    def uses_buff_funds(self) -> bool:
+        return self.method_name.replace(" ", "") == "BUFF可用资金"
 
 
 class BuffGateway:
@@ -276,26 +286,26 @@ class BuffGateway:
 
     @staticmethod
     def listing_supports_buff_funds(methods: Any) -> bool | None:
-        """解析列表的“支持支付宝”渠道；无该字段时由预检继续兜底。"""
+        """识别值得预检的挂单支付标记，以预检结果决定实际支付方式。"""
 
         if methods is None:
             return None
+        method_ids = {str(code) for code in BUFF_AVAILABLE_FUNDS_METHODS}
+        channel_names = {"buff可用资金", "alipay", "支付宝", "支持支付宝"}
+        channel_markers = method_ids | channel_names
         if isinstance(methods, (int, float, str)):
-            return str(methods).lower() in {
-                str(BUFF_AVAILABLE_FUNDS_METHOD), "buff可用资金", "alipay", "支付宝", "支持支付宝",
-            }
+            return str(methods).lower() in channel_markers
         if not isinstance(methods, list):
             return None
         for method in methods:
             if isinstance(method, dict) and (
-                method.get("value") == BUFF_AVAILABLE_FUNDS_METHOD
-                or str(method.get("name", "")).lower() in {"buff可用资金", "alipay", "支付宝", "支持支付宝"}
+                method.get("value") in BUFF_AVAILABLE_FUNDS_METHODS
+                or str(method.get("value")) in method_ids
+                or str(method.get("name", "")).lower() in channel_names
                 or str(method.get("channel", "")).lower() == "alipay"
             ):
                 return True
-            if not isinstance(method, dict) and str(method).lower() in {
-                str(BUFF_AVAILABLE_FUNDS_METHOD), "buff可用资金", "alipay", "支付宝", "支持支付宝",
-            }:
+            if not isinstance(method, dict) and str(method).lower() in channel_markers:
                 return True
         return False
 
@@ -315,7 +325,12 @@ class BuffGateway:
         return payload["data"]
 
     def purchase_preview(self, target: dict[str, Any], listing: Listing) -> PurchasePlan:
-        """二次确认订单，并且只接受 BUFF 可用资金（支付方式 100）。"""
+        """自动扫描只选用 BUFF 可用资金。"""
+        return self.purchase_options(target, listing, funds_only=True)[0]
+
+    def purchase_options(self, target: dict[str, Any], listing: Listing, *,
+                         funds_only: bool = False) -> tuple[PurchasePlan, ...]:
+        """读取此挂单可提交的支付方式及含手续费金额。"""
 
         api = self.config["api"]
         query = urlencode({
@@ -332,42 +347,47 @@ class BuffGateway:
         methods = data.get("pay_methods")
         if not isinstance(methods, list):
             raise ValueError("购买预检没有返回支付方式。")
-        buff_funds = next((method for method in methods if isinstance(method, dict)
-                           and method.get("value") == BUFF_AVAILABLE_FUNDS_METHOD
-                           and method.get("name") == "BUFF可用资金"
-                           and method.get("enough") is True
-                           and method.get("btn_clickable") is True), None)
-        if buff_funds is None:
-            raise BuffCandidateUnavailable("该在售订单不支持或余额不足以使用 BUFF可用资金。")
-        try:
-            # 以支付页给出的含渠道费总价作为预算和限价判定依据。
-            final_price = cents(buff_funds.get("price_with_pay_fee", data.get("discounted_price")))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("购买预检没有返回有效的最终金额。") from exc
-        passback_params = buff_funds.get("passback_params")
-        if not isinstance(passback_params, str):
-            raise ValueError("购买预检没有返回 BUFF可用资金支付参数。")
-        return PurchasePlan(
-            final_price_cents=final_price,
-            pay_method=BUFF_AVAILABLE_FUNDS_METHOD,
-            passback_params=passback_params,
-            cdkey_id=str(data.get("used_cdkey_id") or ""),
-        )
+        options: dict[int, PurchasePlan] = {}
+        pending = list(reversed(methods))
+        while pending:
+            method = pending.pop()
+            if not isinstance(method, dict):
+                continue
+            children = method.get("children")
+            if isinstance(children, list):
+                pending.extend(reversed(children))
+            code, name, params = method.get("value"), method.get("name"), method.get("passback_params")
+            if (type(code) is not int or code <= 0 or not isinstance(name, str) or not name.strip()
+                    or not isinstance(params, str) or method.get("enough") is not True
+                    or method.get("btn_clickable") is not True or method.get("free_password") is False
+                    or method.get("ejzb_auth")):
+                continue
+            try:
+                final_price = cents(method.get("price_with_pay_fee", data.get("discounted_price")))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            plan = PurchasePlan(final_price, code, params, str(data.get("used_cdkey_id") or ""), name.strip())
+            if final_price >= 0 and (not funds_only or plan.uses_buff_funds):
+                options.setdefault(code, plan)
+        if not options:
+            description = "可用的 BUFF 可用资金" if funds_only else "可直接下单的支付方式，请在 BUFF 收银台查看"
+            raise BuffCandidateUnavailable(f"该挂单没有{description}")
+        return tuple(sorted(options.values(), key=lambda plan: (not plan.uses_buff_funds, plan.final_price_cents)))
 
     def purchase(self, target: dict[str, Any], listing: Listing, plan: PurchasePlan) -> dict[str, Any]:
         api = self.config["api"]
         url = str(api.get("purchase_url") or "")
         if not url:
             raise ValueError("尚未配置 purchase_url；不会猜测或调用未核验的购买接口。")
-        # 请求体基于用户在浏览器中核验的实际购买请求；支付参数取自本次 preview，绝不降级到其他支付方式。
+        # 挂单价用于下单，预检返回的含手续费金额用于展示和限额。
         body = {
             "game": "csgo",
             "goods_id": int(target["goods_id"]),
             "sell_order_id": listing.order_id,
-            "price": plan.final_price_cents / 100,
+            "price": listing.price_cents / 100,
             "allow_tradable_cooldown": 0,
             "cdkey_id": plan.cdkey_id,
-            "hide_non_epay": True,
+            "hide_non_epay": plan.uses_buff_funds,
             "passback_params": plan.passback_params,
             "pay_method": plan.pay_method,
             "steamid": str(target["receiver_steam_id"]),
@@ -377,6 +397,25 @@ class BuffGateway:
         }
         referer = f"https://buff.163.com/goods/{target['goods_id']}"
         return self._ok(self.request_json(url, body, referer=referer), "购买请求")
+
+    def start_order_payment(self, bill_id: str, *, referer: str) -> dict[str, str]:
+        """取得已提交订单的 BUFF 收银台响应。"""
+        query = urlencode({"bill_order_id": bill_id})
+        data = self._ok(self.request_json(f"{BILL_ORDER_PAY_URL}?{query}", referer=referer), "BUFF 收银台")
+        if data.get("auto_pay") is True:
+            return {}
+        elements = data.get("elements")
+        url = elements.get("url") if isinstance(elements, dict) else None
+        if not isinstance(url, str) or not url or len(url) > 2048:
+            raise ValueError("BUFF 收银台没有提供可打开的付款入口")
+        if data.get("buff_pay_channel") == "wechatpay" and url.startswith(("weixin://wxpay/", "https://")):
+            png = BytesIO()
+            segno.make_qr(url).save(png, kind="png", scale=5)
+            return {"qr": b64encode(png.getvalue()).decode("ascii")}
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ValueError("BUFF 收银台未返回 HTTPS 付款页面")
+        return {"url": url}
 
     def request_seller_offer(
         self, target: dict[str, Any], order: dict[str, Any],

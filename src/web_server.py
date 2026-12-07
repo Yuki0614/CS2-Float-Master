@@ -367,7 +367,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https:; "
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; "
                          "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.end_headers()
         self.wfile.write(content)
@@ -512,7 +512,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 app.database, field("name"), field("wear"), field("precision"), repair=payload.get("repair") is True),
             "/api/buff/stop": lambda: {"stopped": recipes.stop()},
             "/api/buff/prepare": lambda: recipes.prepare(field("id"), field("receiver")),
-            "/api/buff/purchase": lambda: recipes.purchase(field("token")),
+            "/api/buff/purchase": lambda: recipes.purchase(field("token"), pay_methods=payload.get("pay_methods")),
+            "/api/buff/payment/recheck": recipes.recheck_purchase,
             "/api/buff/records/delete": lambda: app.buyer.store.delete_recipe_record(field("id")),
             "/api/buff/records/prepare": lambda: app.recipe_history.prepare(field("id")),
             "/api/buff/records/execute": lambda: app.recipe_history.execute(field("token")),

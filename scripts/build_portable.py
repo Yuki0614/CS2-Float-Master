@@ -7,6 +7,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
@@ -26,6 +27,7 @@ APP_FILES = (
     "Start CS2 Float Master.cmd",
     "README.md",
     "README.en.md",
+    "requirements.txt",
     "buff_auto_buy/cookie_capture.js",
     "data/database/CSGO-API-LICENSE.txt",
     "data/database/gc_skin_keys.json",
@@ -93,6 +95,9 @@ def build(version: str, output: Path, cache: Path, npm: str) -> Path:
             archive.extractall(bundle / "python")
         # The embeddable interpreter resolves these entries from its own folder.
         (bundle / "python" / "python314._pth").write_text("python314.zip\n.\n..\n", encoding="ascii")
+        subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+                        "--only-binary=:all:", "--no-compile", "--target", str(bundle / "python"),
+                        "-r", str(ROOT / "requirements.txt")], check=True)
 
         bridge = bundle / "gc_bridge"
         with ZipFile(node_archive) as archive:

@@ -12,7 +12,9 @@ export function initBuff() {
   const target = $("#buff-target");
   const stop = $("#buff-stop");
   const repair = $("#buff-repair");
+  const recheck = $("#buff-recheck");
   let session = {}, recipe = null, operation = "", sessionAction = false, initialized = false;
+  let checkoutLinks = [];
   area.innerHTML = empty("暂无配料结果", "绑定 BUFF 账号后，可查询在售材料。");
   bindSearch(target, "/api/buff/targets", {name: item => item});
 
@@ -24,6 +26,30 @@ export function initBuff() {
     const accounts = (session.accounts ?? []).map(account => ({id: account.steam_id, label: `${account.label} · ${account.steam_id}`}));
     options(receiver, accounts, session.receiver, accounts.length ? "选择收货 Steam 账号" : "请绑定 BUFF 账号");
     repair.hidden = !session.last?.orders?.length || session.last.orders.length >= 10 || Boolean(session.last.uncertain);
+    renderPayments();
+  }
+
+  function renderPayments() {
+    const pending = session.last?.pending ?? [];
+    const billIds = new Set(pending.map(row => row.bill_id));
+    checkoutLinks = checkoutLinks.filter(row => billIds.has(row.bill_id));
+    const checkoutById = new Map(checkoutLinks.map(row => [row.bill_id, row]));
+    $("#buff-payments").hidden = !pending.length;
+    $("#buff-payment-items").innerHTML = pending.map(row => {
+      const checkout = checkoutById.get(row.bill_id);
+      let payment = "";
+      if (checkout?.qr && /^[A-Za-z0-9+/]+={0,2}$/.test(checkout.qr)) {
+        payment = `<img src="data:image/png;base64,${checkout.qr}" alt="微信付款二维码">`;
+      } else if (checkout?.url?.startsWith("https://")) {
+        payment = `<a class="button secondary" href="${safe(checkout.url)}" target="_blank" rel="noopener noreferrer">打开付款页面</a>`;
+      }
+      const label = [row.name, row.payment_method, money(row.price_cents), row.bill_id].filter(Boolean).map(safe).join(" · ");
+      const summary = `<strong>${label}</strong>`;
+      return payment
+        ? `<details class="panel-body"${pending.length === 1 ? " open" : ""}><summary>${summary}</summary><div class="details-body">${payment}</div></details>`
+        : `<p class="panel-body">${summary}</p>`;
+    }).join("");
+    recheck.disabled = Boolean(operation || !pending.some(row => row.bill_id));
   }
 
   async function sessionWork(path, payload, control, label, success) {
@@ -114,6 +140,7 @@ export function initBuff() {
     busy(form, Boolean(phase));
     $$("input, select, button[type=submit]", form).forEach(control => { control.disabled = Boolean(phase); });
     repair.disabled = Boolean(phase);
+    recheck.disabled = Boolean(phase || !session.last?.pending?.some(row => row.bill_id));
     stop.hidden = !["search", "purchase"].includes(phase);
     stop.disabled = false;
     const prepare = $("#buff-prepare");
@@ -162,6 +189,20 @@ export function initBuff() {
   }
   form.addEventListener("submit", event => { event.preventDefault(); void search(false); });
   repair.addEventListener("click", () => void search(true));
+  recheck.addEventListener("click", async () => {
+    if (operation || sessionAction) return;
+    setupOperation("recheck");
+    message(notice, "正在核对 BUFF 付款状态…");
+    try {
+      const record = await api("/api/buff/payment/recheck", {});
+      renderSession({...session, last: record});
+      message(notice, record.message, record.uncertain ? "info" : "success");
+    } catch (error) {
+      message(notice, error.message, "error");
+    } finally {
+      setupOperation("");
+    }
+  });
   stop.addEventListener("click", async () => {
     stop.disabled = true;
     try {
@@ -185,20 +226,34 @@ export function initBuff() {
     try {
       message(notice, "正在核对挂单、收货账号和应付金额…");
       const review = await api("/api/buff/prepare", {id: recipe.id, receiver: receiver.value});
-      const confirmed = await confirmAction("确认 BUFF 购买",
+      const confirmation = confirmAction("确认 BUFF 购买",
         `<p>收货账号 <strong>${safe(review.label)}</strong> <span class="number">${safe(review.receiver)}</span></p>
-        <p>购买 <strong>${review.count} 件</strong>，共付 <strong class="number">${money(review.price_cents)}</strong>。付款后，请在 BUFF 手机端发送报价。</p>`, "确认购买");
-      if (!confirmed) {
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">材料</th><th scope="col">磨损</th><th scope="col">支付方式</th></tr></thead>
+          <tbody>${review.items.map(item => `<tr><td>${safe(item.name)}</td><td class="number">${safe(item.wear)}</td>
+          <td><select data-buff-payment aria-label="${safe(item.name)} ${safe(item.wear)} 的支付方式">${item.methods.map(method =>
+            `<option value="${safe(method.code)}">${safe(method.name)} · ${money(method.price_cents)}</option>`).join("")}</select></td>
+          </tr>`).join("")}</tbody></table></div>
+        <p>购买 <strong>${review.count} 件</strong>，共付 <strong class="number" id="buff-pay-total" role="status">${money(review.price_cents)}</strong>（含手续费）。</p>
+        <p>确认后将提交订单并发起所选支付。需要扫码或跳转时，按提示完成付款。</p>`, "确认下单");
+      const choices = $$("[data-buff-payment]", $("#review-dialog"));
+      const updateTotal = () => {
+        const total = choices.reduce((sum, choice, index) => sum + review.items[index].methods[choice.selectedIndex].price_cents, 0);
+        $("#buff-pay-total").textContent = money(total);
+      };
+      choices.forEach(choice => choice.addEventListener("change", updateTotal));
+      if (!await confirmation) {
         message(notice, "已取消购买确认。");
         return;
       }
       sent = true;
       setupOperation("purchase");
       message(notice, "已确认，正在提交 BUFF 订单…");
-      const data = await api("/api/buff/purchase", {token: review.token});
+      const data = await api("/api/buff/purchase", {token: review.token, pay_methods: choices.map(choice => Number(choice.value))});
       clearRecipe("购买请求结束", "在购买记录中查看已确认付款的材料。");
-      renderSession(await api("/api/buff/session"));
-      message(notice, data.message || "购买请求结束。", data.uncertain ? "error" : "success");
+      checkoutLinks = data.checkouts ?? [];
+      renderSession({...session, last: data});
+      message(notice, data.message || "购买请求结束。", data.uncertain ? "info" : "success");
     } catch (error) {
       if (sent) clearRecipe("请核对购买记录");
       message(notice, error.message, "error");

@@ -13,12 +13,15 @@ import pytest
 from buff_auto_buy.recipe_market import Goods, Material, Solution, read_listings, solve_materials
 from buff_auto_buy.recipe_search import ABOVE, BELOW, listing_pages, next_round, refine_solution
 from buff_auto_buy.recipe_service import Recipe, RecipeService
-from buff_auto_buy.service import BuffAuthenticationError, BuffGateway, BuffRateLimitError, BuyerService, Listing, PurchasePlan
+from buff_auto_buy.service import (
+    DEFAULT_CONFIG, BuffAuthenticationError, BuffCandidateUnavailable, BuffGateway, BuffRateLimitError, BuyerService,
+    Listing, PurchasePlan,
+)
 from buff_auto_buy.store import Store
 from src.float_calculator import calculate_output_float, parse_wear_ranges
 from src.skin_range_db import SkinRangeDatabase
 
-STEAM_ID = "11111111111111111"
+STEAM_ID = "76561198000000000"
 
 
 @pytest.fixture
@@ -83,7 +86,7 @@ def test_review_uses_final_prices_and_purchase_stops_on_uncertain_response(catal
     service._recipe = Recipe("draft", target, "0.2", "1e-8", Solution(rows, 0.2, True), 0, "")
     gateway = MagicMock(spec=BuffGateway)
     gateway.bound_steam_accounts.return_value = [{"label": "Bound", "steam_id": STEAM_ID}]
-    gateway.purchase_preview.return_value = PurchasePlan(4, 100, "preview-token", "")
+    gateway.purchase_options.return_value = (PurchasePlan(4, 100, "preview-token", ""),)
     gateway.purchase.side_effect = [{"id": "bill-1", "buyer_steamid": STEAM_ID}, ValueError("timeout")]
     gateway._ok.side_effect = BuffGateway._ok
     gateway.request_json.return_value = {"code": "OK", "data": {"items": [{"id": "bill-1", "buyer_steamid": STEAM_ID, "sell_order_id": "order-00",
@@ -117,7 +120,7 @@ def test_payment_recheck_rejects_seller_delivery(store):
     gateway._ok.side_effect = BuffGateway._ok
     gateway.request_json.return_value = {"code": "OK", "data": {"items": [{"id": "bill-1", "buyer_steamid": STEAM_ID, "sell_order_id": "order-00",
                               "game": "csgo", "mode": 2, "state": "TO_DELIVER", "progress": 309}]}}
-    assert not service._confirm_orders(gateway, {"bill-1": "order-00"}, STEAM_ID)
+    assert service._check_orders(gateway, {"bill-1": "order-00"}, STEAM_ID, wait_for_payment=False) == (set(), set())
 
 
 def test_bound_account_selection_and_session_expiry(store):
@@ -141,23 +144,94 @@ def test_group_submits_every_approved_listing_then_checks_orders_together(catalo
     rows = tuple(material(goods, i) for i in range(10))
     service = RecipeService(BuyerService(store))
     service._recipe = Recipe("draft", target, "0.2", "1e-8", Solution(rows, 0.2, True), 0, "")
-    gateway = MagicMock(spec=BuffGateway)
-    gateway.bound_steam_accounts.return_value = [{"label": "Bound", "steam_id": STEAM_ID}]
-    gateway.purchase_preview.return_value = PurchasePlan(4, 100, "preview-token", "")
-    gateway.purchase.side_effect = ({"id": f"bill-{i:02}", "buyer_steamid": STEAM_ID} for i in range(10))
-    gateway._ok.side_effect = BuffGateway._ok
-    gateway.request_json.return_value = {"code": "OK", "data": {"items": [
+    gateway = BuffGateway(store, DEFAULT_CONFIG, cookie_header="")
+    pay_methods = [101, *([87, 100] * 4), 101]
+    previews = [{"code": "OK", "data": {"pay_methods": [
+        {"name": "支付宝支付", "value": 49, "enough": True, "btn_clickable": True},
+        {"name": "BUFF可用资金", "value": code, "enough": True, "btn_clickable": True,
+         "price_with_pay_fee": "0.04", "passback_params": f"preview-{i:02}"},
+    ]}} for i, code in enumerate(pay_methods)]
+    purchases = [{"code": "OK", "data": {"id": f"bill-{i:02}", "buyer_steamid": STEAM_ID}} for i in range(10)]
+    confirmation = {"code": "OK", "data": {"items": [
         {"id": f"bill-{i:02}", "sell_order_id": row.listing.order_id, "buyer_steamid": STEAM_ID,
          "game": "csgo", "mode": 5, "state": "TO_DELIVER", "progress": 305} for i, row in enumerate(rows)]}}
-    with patch.object(service, "_gateway", return_value=gateway), patch(
-            "buff_auto_buy.recipe_service.read_listings", return_value=(rows, False)) as lookup:
+    with (
+        patch.object(service, "_gateway", return_value=gateway),
+        patch.object(gateway, "bound_steam_accounts", return_value=[{"label": "Bound", "steam_id": STEAM_ID}]),
+        patch.object(gateway, "request_json", side_effect=[*previews, *purchases, confirmation]) as request,
+        patch("buff_auto_buy.recipe_service.read_listings", return_value=(rows, False)) as lookup,
+    ):
         review = service.prepare("draft", STEAM_ID)
         lookup.assert_called_once()
+        assert request.call_count == 10
+        assert all(len(call.args) == 1 for call in request.call_args_list)
         record = service.purchase(review["token"])
     assert [row["order_id"] for row in record["orders"]] == [row.listing.order_id for row in rows]
     assert not record["uncertain"] and store.reserved_cents() == 0
-    calls = [call[0] for call in gateway.mock_calls if call[0] in {"purchase", "request_json"}]
-    assert calls == ["purchase"] * 10 + ["request_json"]
+    assert request.call_count == 21
+    submitted = [call.args[1] for call in request.call_args_list[10:20]]
+    assert [body["pay_method"] for body in submitted] == pay_methods
+    assert [body["passback_params"] for body in submitted] == [f"preview-{i:02}" for i in range(10)]
+    assert "bill_order/batch/info" in request.call_args.args[0]
+
+
+@pytest.mark.parametrize("overrides", [
+    {"value": 0},
+    {"name": "支付宝支付"},
+    {"enough": False},
+    {"btn_clickable": False},
+])
+def test_preview_rejects_unapproved_or_unavailable_funds(catalog, store, overrides):
+    _, goods, _ = catalog
+    row = material(goods, 1)
+    gateway = BuffGateway(store, DEFAULT_CONFIG, cookie_header="")
+    method = {"name": "BUFF可用资金", "value": 87, "enough": True, "btn_clickable": True,
+              "price_with_pay_fee": "0.03", "passback_params": "preview-params", **overrides}
+    with patch.object(gateway, "request_json", return_value={"code": "OK", "data": {"pay_methods": [method]}}):
+        with pytest.raises(BuffCandidateUnavailable):
+            gateway.purchase_preview(RecipeService._target(row, STEAM_ID), row.listing)
+
+
+def test_explicit_external_payment_is_reconciled_after_checkout(catalog, store):
+    target, goods, _ = catalog
+    row = material(goods, 1)
+    service = RecipeService(BuyerService(store))
+    service._recipe = Recipe("draft", target, "0.2", "1e-8", Solution((row,), 0.2, True), 0, "")
+    gateway = BuffGateway(store, DEFAULT_CONFIG, cookie_header="")
+    wallet = {"name": "BUFF可用资金", "value": 101, "enough": True, "btn_clickable": True,
+              "price_with_pay_fee": "0.03", "passback_params": "wallet-params"}
+    provider = {**wallet, "name": "微信支付", "value": 6, "price_with_pay_fee": "0.04", "passback_params": "wechat-params"}
+    paying = {"id": "bill-1", "buyer_steamid": STEAM_ID, "state": "PAYING", "pay_expire_timeout": 180,
+              "game": "csgo", "mode": 5, "progress": 102, "sell_order_id": row.listing.order_id}
+    responses = [
+        {"code": "OK", "data": {"pay_methods": [provider, {**wallet, "free_password": False}, wallet]}},
+        {"code": "OK", "data": paying},
+        {"code": "OK", "data": {"buff_pay_channel": "wechatpay", "elements": {"url": "weixin://wxpay/bizpayurl?pr=mock"}}},
+        {"code": "OK", "data": {"items": [paying]}},
+        {"code": "OK", "data": {"items": [{**paying, "state": "TO_DELIVER", "progress": 305}]}},
+    ]
+    with (
+        patch.object(service, "_gateway", return_value=gateway),
+        patch.object(gateway, "bound_steam_accounts", return_value=[{"label": "Bound", "steam_id": STEAM_ID}]),
+        patch.object(gateway, "request_json", side_effect=responses) as request,
+        patch("buff_auto_buy.recipe_service.read_listings", return_value=([row], False)),
+    ):
+        review = service.prepare("draft", STEAM_ID)
+        assert [method["code"] for method in review["items"][0]["methods"]] == [101, 6]
+        with pytest.raises(ValueError, match="预检没有提供"):
+            service.purchase(review["token"], pay_methods=[49])
+        assert request.call_count == 1
+        result = service.purchase(review["token"], pay_methods=[6])
+        assert not result["orders"] and result["uncertain"]["bill_id"] == "bill-1"
+        assert result["checkouts"][0]["qr"].startswith("iVBORw0KGgo")
+        assert "checkouts" not in service.last_purchase()
+        body = request.call_args_list[1].args[1]
+        assert body["pay_method"] == 6 and body["passback_params"] == "wechat-params"
+        assert body["price"] == 0.03 and body["hide_non_epay"] is False
+        assert "page_pay?bill_order_id=bill-1" in request.call_args_list[2].args[0]
+        result = service.recheck_purchase()
+    assert not result["uncertain"] and result["orders"][0]["bill_id"] == "bill-1"
+    assert len(store.recipe_history()) == 1
 
 
 def test_listing_rounds_cover_each_skin_and_then_query_the_opposite_side(catalog):

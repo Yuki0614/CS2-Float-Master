@@ -131,6 +131,10 @@
             </aside>
           </div>
           <section class="surface results"><div class="panel-heading"><h2>配料结果</h2><span id="buff-scope" class="muted"></span></div><div id="buff-results" aria-live="polite"></div></section>
+          <section class="surface results" id="buff-payments" hidden>
+            <div class="panel-heading"><h2>待付款或核对</h2><div class="actions"><a class="button secondary" href="https://buff.163.com/market/buy_order/history?game=csgo" target="_blank" rel="noopener noreferrer">BUFF 官方购买记录</a><button class="primary" id="buff-recheck" type="button">核对付款</button></div></div>
+            <div id="buff-payment-items"></div>
+          </section>
         </section>
 
         <section data-page="records" hidden>

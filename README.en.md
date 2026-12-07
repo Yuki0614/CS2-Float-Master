@@ -22,7 +22,7 @@ Open PowerShell in the project directory and run the following command.
 .\start.ps1
 ```
 
-The script installs the Steam GC bridge dependencies if needed and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
+The script installs missing Python and Steam GC bridge dependencies and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
 
 To build the portable package on Windows, run `py -m scripts.build_portable --version 1.0.0`. The ZIP and its SHA-256 checksum will be written to `dist/`.
 
@@ -42,7 +42,7 @@ The skin catalog lists each collection's skins, rarities, and float ranges.
 | --- | --- |
 | Target Float Trade-up (特殊磨损合成) | Select an inventory account and a target skin, then enter the desired float and precision. Review materials, inventory locations, possible outputs, and their probabilities before submitting a trade-up through Steam GC. |
 | Steam GC | Sign in with your Steam account and password, and complete Steam Guard when prompted. Switch between saved inventory accounts or sign out and remove the current account's token. |
-| BUFF Materials (BUFF 配料) | Sign in through a dedicated Edge window or import a cookie manually. Search listings, choose the receiving Steam account, and verify the listings and total before confirming a purchase. Send the trade offer from the BUFF mobile app after purchase. |
+| BUFF Materials (BUFF 配料) | Search listings and choose the receiving Steam account. Select an available payment method for each item and review the total including fees before confirming. Open the payment page or scan the QR code when prompted, then check payment status and send the trade offer from the BUFF mobile app. |
 | Purchase History (购买记录) | View confirmed purchases and trade-up results. Once all ten materials have arrived, verify them against the inventory and execute the trade-up. Save the receiving account on the Steam GC page before executing a record. |
 | Database (数据库) | Search skins, collections, and weapon cases, check float ranges, and update the catalog online. |
 | Manual 10-to-1 (指定 10 合 1) | Enter or paste ten item names and floats to see all possible outputs, their floats, and their probabilities. When pasting, use one item name and float per line. |
@@ -60,7 +60,7 @@ The server listens on the local machine only. Windows encrypts Steam login token
 Run the following commands from the project directory.
 
 ```powershell
-py -m pip install pytest
+py -m pip install -r requirements.txt pytest
 py -m pytest -q
 npm.cmd --prefix gc_bridge ci
 node --test 'gc_bridge/*.test.js'

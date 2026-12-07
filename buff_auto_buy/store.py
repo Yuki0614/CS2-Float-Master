@@ -181,12 +181,15 @@ class Store:
             (RECIPE_JOURNAL, json.dumps(journal, ensure_ascii=False)),
         )
 
-    def finish_recipe_orders(self, order_ids: list[str], journal: dict) -> None:
+    def finish_recipe_orders(self, order_ids: list[str], journal: dict, *,
+                             closed_order_ids: list[str] | None = None) -> None:
         with self._lock, self.connection:
             self.connection.executemany("UPDATE handled_orders SET status = 'recipe_buyer_offer' WHERE order_id = ?",
                                         ((order_id,) for order_id in order_ids))
+            self.connection.executemany("UPDATE handled_orders SET status = 'rejected' WHERE order_id = ?",
+                                        ((order_id,) for order_id in closed_order_ids or []))
             self._write_recipe_journal(self.connection, journal)
-            if order_ids:
+            if order_ids or (closed_order_ids and journal["orders"]):
                 self._save_recipe_history(journal)
 
     def _import_latest_recipe(self) -> None:
