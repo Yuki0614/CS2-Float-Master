@@ -3,6 +3,38 @@ import {refreshGC} from "./steam.js";
 
 const sessionNames = {saved: "会话待验证", missing: "未绑定", expired: "会话已失效", active: "已绑定"};
 
+function recoveryForm(row, receiver) {
+  return `<section class="form-body stack" data-listing="${safe(row.order_id)}">
+    <strong>${safe(row.name)} · ${money(row.price_cents)}</strong>
+    <div class="muted">收货 SteamID ${safe(receiver)} · 挂单 ${safe(row.order_id)} · 磨损 ${safe(row.wear)}</div>
+    <p>未收到交易订单号，请先查看 BUFF 官方购买记录。订单可能延迟出现，请勿重复下单。</p>
+    <label class="field">BUFF 交易订单号<input autocomplete="off" maxlength="128" placeholder="从官方购买记录复制交易订单号"></label>
+    <div class="actions"><button class="primary" type="button" data-recover>补录并核对</button>
+    <button class="quiet" type="button" data-absent>已核实未生成订单</button></div>
+  </section>`;
+}
+
+async function recoveryPayload(button, notice) {
+  const section = button?.closest("[data-listing]");
+  if (!section) return {};
+  const payload = {order_id: section.dataset.listing};
+  if (button.hasAttribute("data-absent")) {
+    if (!await confirmAction("确认未生成订单",
+      `<p>请确认已在 BUFF 官方购买记录核实挂单 ${safe(payload.order_id)} 未生成交易订单。若只是响应延迟，请稍后再查。</p>
+      <p>此操作只结束本地核对，不会取消 BUFF 订单或重新购买该挂单。</p>`, "确认未生成订单")) return;
+    payload.confirmed_absent = true;
+  } else {
+    const input = $("input", section);
+    payload.bill_id = input.value.trim();
+    if (!payload.bill_id) {
+      input.focus();
+      message(notice, "请先填写 BUFF 交易订单号。", "error");
+      return;
+    }
+  }
+  return payload;
+}
+
 export function initBuff() {
   const form = $("#buff-form");
   const area = $("#buff-results");
@@ -13,6 +45,7 @@ export function initBuff() {
   const stop = $("#buff-stop");
   const repair = $("#buff-repair");
   const recheck = $("#buff-recheck");
+  const paymentItems = $("#buff-payment-items");
   let session = {}, recipe = null, operation = "", sessionAction = false, initialized = false;
   let checkoutLinks = [];
   area.innerHTML = empty("暂无配料结果", "绑定 BUFF 账号后，可查询在售材料。");
@@ -35,7 +68,7 @@ export function initBuff() {
     checkoutLinks = checkoutLinks.filter(row => billIds.has(row.bill_id));
     const checkoutById = new Map(checkoutLinks.map(row => [row.bill_id, row]));
     $("#buff-payments").hidden = !pending.length;
-    $("#buff-payment-items").innerHTML = pending.map(row => {
+    paymentItems.innerHTML = pending.map(row => {
       const checkout = checkoutById.get(row.bill_id);
       let payment = "";
       if (checkout?.qr && /^[A-Za-z0-9+/]+={0,2}$/.test(checkout.qr)) {
@@ -45,10 +78,12 @@ export function initBuff() {
       }
       const label = [row.name, row.payment_method, money(row.price_cents), row.bill_id].filter(Boolean).map(safe).join(" · ");
       const summary = `<strong>${label}</strong>`;
+      if (!row.bill_id) return recoveryForm(row, session.last.receiver);
       return payment
         ? `<details class="panel-body"${pending.length === 1 ? " open" : ""}><summary>${summary}</summary><div class="details-body">${payment}</div></details>`
-        : `<p class="panel-body">${summary}</p>`;
+        : `<p class="form-body">${summary}</p>`;
     }).join("");
+    recheck.hidden = !pending.some(row => row.bill_id);
     recheck.disabled = Boolean(operation || !pending.some(row => row.bill_id));
   }
 
@@ -141,6 +176,7 @@ export function initBuff() {
     $$("input, select, button[type=submit]", form).forEach(control => { control.disabled = Boolean(phase); });
     repair.disabled = Boolean(phase);
     recheck.disabled = Boolean(phase || !session.last?.pending?.some(row => row.bill_id));
+    $$("input, button", paymentItems).forEach(control => { control.disabled = Boolean(phase); });
     stop.hidden = !["search", "purchase"].includes(phase);
     stop.disabled = false;
     const prepare = $("#buff-prepare");
@@ -189,12 +225,19 @@ export function initBuff() {
   }
   form.addEventListener("submit", event => { event.preventDefault(); void search(false); });
   repair.addEventListener("click", () => void search(true));
-  recheck.addEventListener("click", async () => {
+  recheck.addEventListener("click", () => void reconcile({}));
+  paymentItems.addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button || operation || sessionAction) return;
+    const payload = await recoveryPayload(button, notice);
+    if (payload) await reconcile(payload);
+  });
+  async function reconcile(payload) {
     if (operation || sessionAction) return;
     setupOperation("recheck");
     message(notice, "正在核对 BUFF 付款状态…");
     try {
-      const record = await api("/api/buff/payment/recheck", {});
+      const record = await api("/api/buff/payment/recheck", {record_id: session.last.record_id, ...payload});
       renderSession({...session, last: record});
       message(notice, record.message, record.uncertain ? "info" : "success");
     } catch (error) {
@@ -202,7 +245,7 @@ export function initBuff() {
     } finally {
       setupOperation("");
     }
-  });
+  }
   stop.addEventListener("click", async () => {
     stop.disabled = true;
     try {
@@ -255,7 +298,11 @@ export function initBuff() {
       renderSession({...session, last: data});
       message(notice, data.message || "购买请求结束。", data.uncertain ? "info" : "success");
     } catch (error) {
-      if (sent) clearRecipe("请核对购买记录");
+      if (sent) {
+        clearRecipe("请核对购买记录");
+        const next = await api("/api/buff/session").catch(() => null);
+        if (next) renderSession(next);
+      }
       message(notice, error.message, "error");
     } finally {
       setupOperation("");
@@ -269,6 +316,7 @@ function recordStatus(record) {
   if (record.craft_state === "completed") return "已合成";
   if (record.craft_state === "submitted" || record.craft_state === "uncertain") return "待核对合成结果";
   if (record.uncertain) return "有订单待核对";
+  if (!record.orders.length && record.closed?.length) return "未成交";
   return record.orders.length === 10 ? "可执行" : "材料未齐";
 }
 
@@ -284,10 +332,16 @@ export function initRecords() {
     if (!record) return;
     detail.innerHTML = `<div class="panel-heading"><h2>${safe(record.name)}</h2><span class="muted">${recordStatus(record)}</span></div>
       <div class="result-meta"><span>收货 SteamID <strong class="number">${safe(record.receiver)}</strong></span><span>期望磨损 <strong class="number">${safe(record.target_wear)}</strong></span><span>精度 <strong class="number">${safe(record.precision)}</strong></span></div>
-      ${materialTable(record.orders, "record")}
+      ${record.orders.length ? materialTable(record.orders, "record") : ""}
+      ${record.pending?.length ? `<div class="form-body stack"><strong>${record.pending.length} 笔订单待核对</strong>
+        <a href="https://buff.163.com/market/buy_order/history?game=csgo" target="_blank" rel="noopener noreferrer">BUFF 官方购买记录</a>
+        ${record.pending.map(row => row.bill_id ? `<p>${safe(row.name)} · ${money(row.price_cents)} · ${safe(row.bill_id)}</p>` :
+          recoveryForm(row, record.receiver)).join("")}
+        ${record.pending.some(row => row.bill_id) ? '<button class="secondary" id="record-recheck" type="button">核对付款</button>' : ""}</div>` : ""}
+      ${(record.closed ?? []).map(row => `<p class="form-body">${safe(row.name)} · 挂单 ${safe(row.order_id)} · ${row.confirmed_absent ? "人工核实未生成订单" : "订单已关闭"}</p>`).join("")}
       <p id="record-action-message" class="feedback" role="status" hidden></p>
       <div class="panel-footer actions">${recordStatus(record) === "可执行" ? '<button class="primary" id="record-execute" type="button">执行记录</button>' : ""}
-      <button class="danger-quiet" id="record-delete" type="button" ${record.craft_state === "submitted" ? "disabled" : ""}>删除记录</button></div>`;
+      <button class="danger-quiet" id="record-delete" type="button" ${record.pending?.length || record.craft_state === "submitted" ? "disabled" : ""}>删除记录</button></div>`;
     if (record.craft_state === "completed") message($("#record-action-message"), resultText(record.craft_result ?? {}), "success");
     else if (record.craft_result?.error) message($("#record-action-message"), record.craft_result.error, "error");
   }
@@ -333,7 +387,7 @@ export function initRecords() {
     showDetail();
   });
   detail.addEventListener("click", async event => {
-    const button = event.target.closest("#record-execute, #record-delete");
+    const button = event.target.closest("#record-execute, #record-delete, #record-recheck, [data-recover], [data-absent]");
     const record = records.find(item => item.id === active);
     if (!button || !record || working || loading) return;
     working = true;
@@ -343,7 +397,15 @@ export function initRecords() {
     let finalMessage = "";
     let finalKind = "info";
     try {
-      if (button.id === "record-delete") {
+      if (button.matches("#record-recheck, [data-recover], [data-absent]")) {
+        const payload = await recoveryPayload(button, status);
+        if (!payload) return;
+        message(status, "正在核对 BUFF 付款状态…");
+        const updated = await api("/api/buff/payment/recheck", {record_id: record.id, ...payload});
+        finalMessage = updated.message;
+        finalKind = updated.uncertain ? "info" : "success";
+        reload = true;
+      } else if (button.id === "record-delete") {
         if (!await confirmAction("删除本地购买记录", `<p>删除 <strong>${safe(record.name)}</strong> 的这条本地购买记录？</p>`, "删除记录")) return;
         await api("/api/buff/records/delete", {id: record.id});
         finalMessage = "已删除购买记录。";

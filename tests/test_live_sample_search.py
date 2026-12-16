@@ -4,6 +4,7 @@ import itertools
 import math
 import random
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from src.float_calculator import SearchCancelled, calculate_output_float, parse_wear_ranges
@@ -129,6 +130,31 @@ class LiveSampleSearchTests(unittest.TestCase):
             _sample_combo(sample, 0.2, 0.200001, self.ranges, lambda: bool(visited), reject)
         self.assertGreater(len(visited), 0)
         self.assertLessEqual(len(visited), 64)
+
+    def test_shortage_counts_only_compatible_materials_before_sampling(self):
+        sample = self.sample([0.2] * 12)
+        target = sample[0].skin.outcome_ids[0]
+        for normal, tracked in ((0, 0), (0, 9), (6, 6), (9, 3)):
+            items = sample[:normal] + [replace(v, variant="StatTrak™") for v in sample[normal:normal + tracked]]
+            with self.subTest(normal=normal, tracked=tracked), patch("src.live_special._sample_combo") as search:
+                with self.assertRaises(ValueError) as error:
+                    search_live(items, self.database, target_skin_value=target,
+                                target_float_value="0.2", precision_value="0.000001")
+                search.assert_not_called()
+                self.assertIn(f"普通（含纪念品）{normal} 件，还缺 {10 - normal} 件", str(error.exception))
+                self.assertIn(f"StatTrak™ {tracked} 件，还缺 {10 - tracked} 件", str(error.exception))
+                self.assertNotIn("抽样", str(error.exception))
+
+    def test_souvenirs_count_toward_normal_group_but_not_stattrak(self):
+        sample = self.sample([0.2] * 11)
+        sample[0] = replace(sample[0], variant="纪念品")
+        sample[-1] = replace(sample[-1], variant="StatTrak™")
+        with patch("src.live_special._sample_combo", return_value=(None, 0.0, 1)) as search:
+            with self.assertRaisesRegex(ValueError, "抽样未找到"):
+                search_live(sample, self.database, target_skin_value=sample[0].skin.outcome_ids[0],
+                            target_float_value="0.2", precision_value="0.000001")
+            self.assertEqual(search.call_count, 5)
+            self.assertCountEqual(search.call_args.args[0], sample[:10])
 
     def test_retries_only_after_a_sample_finishes_and_stops_after_five(self):
         sample = self.sample([0.2] * 40)

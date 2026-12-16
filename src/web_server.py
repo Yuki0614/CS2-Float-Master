@@ -513,7 +513,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             "/api/buff/stop": lambda: {"stopped": recipes.stop()},
             "/api/buff/prepare": lambda: recipes.prepare(field("id"), field("receiver")),
             "/api/buff/purchase": lambda: recipes.purchase(field("token"), pay_methods=payload.get("pay_methods")),
-            "/api/buff/payment/recheck": recipes.recheck_purchase,
+            "/api/buff/payment/recheck": lambda: recipes.recheck_purchase(
+                record_id=field("record_id"), order_id=field("order_id"), bill_id=field("bill_id"),
+                confirmed_absent=payload.get("confirmed_absent") is True),
             "/api/buff/records/delete": lambda: app.buyer.store.delete_recipe_record(field("id")),
             "/api/buff/records/prepare": lambda: app.recipe_history.prepare(field("id")),
             "/api/buff/records/execute": lambda: app.recipe_history.execute(field("token")),

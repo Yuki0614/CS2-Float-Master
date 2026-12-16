@@ -15,7 +15,7 @@ from .float_calculator import (
     calculate_output_float, float32_ceiling, output_interval_is_reachable, parse_wear_ranges,
 )
 from .skin_range_db import SkinRangeDatabase, SkinRecord
-from .tradeup import ResolvedInput, calculate_contract, resolve_inputs
+from .tradeup import ResolvedInput, _contract_class, calculate_contract, resolve_inputs
 
 
 class TargetIntervalUnreachable(ValueError):
@@ -158,11 +158,18 @@ def search_live(
         and value.skin.can_trade_up
         and target.id in value.skin.outcome_ids
     ]
-    if len(eligible) < 10:
-        raise NoMatchingCombination(f"当前仓库只有 {len(eligible)} 件可合成目标皮肤的下级饰品，至少需要 10 件")
     by_class: dict[str, list[ResolvedInput]] = defaultdict(list)
     for value in eligible:
-        by_class["stattrak" if value.variant == "StatTrak™" else "normal"].append(value)
+        by_class[_contract_class(value.variant)].append(value)
+    if not any(len(values) >= 10 for values in by_class.values()):
+        normal = len(by_class.get("normal", ()))
+        stattrak = len(by_class.get("stattrak", ()))
+        raise NoMatchingCombination(
+            f"当前仓库只有 {len(eligible)} 件符合目标的下级饰品。"
+            f"普通（含纪念品）{normal} 件，还缺 {10 - normal} 件；"
+            f"StatTrak™ {stattrak} 件，还缺 {10 - stattrak} 件。"
+            "两类不能混用，任一类凑齐 10 件即可搜索。"
+        )
     rng = random.SystemRandom()
     groups = []
     candidates_checked = 0
@@ -207,7 +214,7 @@ def search_live(
         if max_groups is not None and len(groups) >= max_groups:
             break
     if not groups:
-        raise NoMatchingCombination("最多 5 次抽样均已完整搜索，未找到目标组合；可放宽精度或增加该目标的下级库存")
+        raise NoMatchingCombination("本轮抽样未找到目标组合，可重新搜索、放宽精度或增加该目标的下级库存")
     return {"target_skin": target.public_dict(), "target_float": target_float,
             "precision": precision, "position_scheme": "gc_inventory", "groups": groups,
             "group_count": len(groups), "remaining_count": len(eligible) - len(groups) * 10,

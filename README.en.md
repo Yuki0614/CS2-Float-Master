@@ -51,6 +51,14 @@ Target-float searches use `float32` arithmetic. A result must fall within `[targ
 
 The bundled skin catalog is generated from ByMykel's [CSGO-API](https://github.com/ByMykel/CSGO-API). [Upstream MIT license](data/database/CSGO-API-LICENSE.txt)
 
+### Recovering a timed-out purchase
+
+Check BUFF's official purchase history before placing another order. Pending batches remain available in Purchase History (购买记录) after a restart.
+
+- Use 核对付款 to check a known bill. If the bill ID is missing, copy it from BUFF and select 补录并核对. The app verifies the listing, receiving account and game before saving the ID.
+- Allow time for delayed orders to appear. Only select 已核实未生成订单 after confirming that no order was created. This ends the local check without cancelling or retrying the order.
+- Resolve the latest batch before buying more. Confirmed materials remain available for 补齐上次购买 after a partial purchase.
+
 ## Local data
 
 The server listens on the local machine only. Windows encrypts Steam login tokens and BUFF cookies. The app stores them alongside the dedicated BUFF browser profile and purchase history in `data/private/`. Git excludes these files through [.gitignore](.gitignore). Keep that directory on your machine when publishing the project.

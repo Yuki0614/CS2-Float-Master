@@ -175,42 +175,52 @@ class Store:
             connection.close()
 
     @staticmethod
-    def _write_recipe_journal(connection: sqlite3.Connection, journal: dict) -> None:
-        connection.execute(
-            "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (RECIPE_JOURNAL, json.dumps(journal, ensure_ascii=False)),
-        )
+    def _write_recipe_journal(connection: sqlite3.Connection, journal: dict, *, latest: bool = True) -> None:
+        # Keep the recoverable batch and its latest snapshot in one transaction,
+        # including the interval between sending a request and receiving a bill ID.
+        data = json.dumps(journal, ensure_ascii=False)
+        if latest:
+            connection.execute(
+                "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (RECIPE_JOURNAL, data),
+            )
+        if journal.get("orders") or journal.get("pending") or journal.get("closed"):
+            connection.execute(
+                "INSERT INTO buff_recipe_history(id, created_at, purchase) VALUES (?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET purchase = excluded.purchase WHERE craft_state = 'ready'",
+                (journal["record_id"], journal.get("created_at") or Store.now(), data),
+            )
+
+    def save_recipe_progress(self, journal: dict, *, latest: bool = True) -> None:
+        with self._lock, self.connection:
+            self._write_recipe_journal(self.connection, journal, latest=latest)
 
     def finish_recipe_orders(self, order_ids: list[str], journal: dict, *,
-                             closed_order_ids: list[str] | None = None) -> None:
+                             closed_order_ids: list[str] | None = None, latest: bool = True) -> None:
         with self._lock, self.connection:
             self.connection.executemany("UPDATE handled_orders SET status = 'recipe_buyer_offer' WHERE order_id = ?",
                                         ((order_id,) for order_id in order_ids))
             self.connection.executemany("UPDATE handled_orders SET status = 'rejected' WHERE order_id = ?",
                                         ((order_id,) for order_id in closed_order_ids or []))
-            self._write_recipe_journal(self.connection, journal)
-            if order_ids or (closed_order_ids and journal["orders"]):
-                self._save_recipe_history(journal)
+            self._write_recipe_journal(self.connection, journal, latest=latest)
 
     def _import_latest_recipe(self) -> None:
         journal = self.get_setting(RECIPE_JOURNAL, None)
-        if not journal or not journal.get("orders") or journal.get("record_id"):
+        if not journal:
             return
-        first = journal["orders"][0]
-        identity = f"{journal.get('receiver')}:{first['order_id']}"
-        journal["record_id"] = sha256(identity.encode()).hexdigest()
-        order = self.connection.execute("SELECT created_at FROM handled_orders WHERE order_id = ?", (first["order_id"],)).fetchone()
-        journal["created_at"] = order["created_at"] if order else self.now()
-        with self._lock, self.connection:
-            self._save_recipe_history(journal)
-            self._write_recipe_journal(self.connection, journal)
-
-    def _save_recipe_history(self, journal: dict) -> None:
-        self.connection.execute(
-            "INSERT INTO buff_recipe_history(id, created_at, purchase) VALUES (?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET purchase = excluded.purchase WHERE craft_state = 'ready'",
-            (journal["record_id"], journal.get("created_at") or self.now(), json.dumps(journal, ensure_ascii=False)),
-        )
+        if journal.get("uncertain") and not journal.get("pending"):
+            journal["pending"] = [journal["uncertain"]]
+        rows = journal.setdefault("orders", []) or journal.get("pending")
+        if not rows or (journal.get("record_id") and not journal.get("pending")):
+            return
+        if journal.get("pending"):
+            journal["uncertain"] = journal["pending"][0]
+        if not journal.get("record_id"):
+            first = rows[0]["order_id"]
+            journal["record_id"] = sha256(f"{journal.get('receiver')}:{first}".encode()).hexdigest()
+            order = self.connection.execute("SELECT created_at FROM handled_orders WHERE order_id = ?", (first,)).fetchone()
+            journal["created_at"] = order["created_at"] if order else self.now()
+        self.save_recipe_progress(journal)
 
     @staticmethod
     def _recipe_history_row(row: sqlite3.Row) -> dict:
@@ -229,8 +239,21 @@ class Store:
                 raise ValueError("购买记录不存在或已删除")
             return self._recipe_history_row(row)
 
+    def pending_recipe(self, record_id: str) -> dict:
+        with self._lock:
+            row = self.connection.execute(
+                "SELECT purchase FROM buff_recipe_history WHERE id = ? AND deleted = 0 AND craft_state = 'ready'",
+                (record_id,),
+            ).fetchone()
+            journal = json.loads(row["purchase"]) if row else {}
+            if not journal.get("pending") or journal.get("record_id") != record_id:
+                raise ValueError("购买批次不存在或已经核对，请刷新")
+            return journal
+
     def delete_recipe_record(self, record_id: str) -> None:
         with self._lock, self.connection:
+            if self.recipe_record(record_id).get("pending"):
+                raise ValueError("这组有待核对订单，请先核对后再删除")
             changed = self.connection.execute(
                 "UPDATE buff_recipe_history SET deleted = 1 WHERE id = ? AND deleted = 0 AND craft_state != 'submitted'",
                 (record_id,),
