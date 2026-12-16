@@ -28,9 +28,32 @@ To build the portable package on Windows, run `py -m scripts.build_portable --ve
 
 ## Screenshots
 
-The target-float trade-up page uses an example inventory to show a target preview, matching materials, and possible outputs.
+The examples use a simulated account, inventory, and listings. The app calculates the floats and probabilities. Prices are illustrative.
 
-![Target-float trade-up page with target, materials, and possible outputs](docs/screenshots/target-float-tradeup.png)
+### Find a target float in your Steam inventory
+
+In 特殊磨损合成, select **M4A4 | 主机**, enter `0.2000715` as the target and `0.0000001` as the precision, then click 计算一件. The example finds one combination among 551 eligible items. Open 查看可能产物 to see all four outcomes. The M4A4 has a **25%** chance of dropping with a float of `0.200071543455124`.
+
+![M4A4 target preview and four possible outcomes with a 25% chance each](docs/screenshots/target-float-tradeup.png)
+
+<details>
+<summary>View the floats and storage locations of all 10 inputs</summary>
+
+Click 查看材料 to check each item. Three inputs come from the main inventory and seven from a storage unit named 消费级.
+
+![Ten example items with their floats and storage locations](docs/screenshots/inventory-materials.png)
+
+</details>
+
+### Find materials on BUFF
+
+In BUFF 配料, select **Desert Eagle | Printstream** (沙漠之鹰 | 印花集), enter `0.20000715` as the target and `0.00000001` as the precision, choose a receiving account, and click 搜索配料.
+
+The example selects 10 of 150 candidates across 24 pages of listings for a total of **¥206.40**. Expand 查看可能产物 to see the two possible outputs, Printstream and Legion of Anubis, each with a **50%** chance. If the trade-up produces Printstream, its calculated float is `0.20000715553760529`, within the target interval `[0.20000715, 0.20000716)`.
+
+![BUFF materials with ten listing prices, floats, and two possible outputs](docs/screenshots/buff-materials.png)
+
+### Browse the skin catalog
 
 The skin catalog lists each collection's skins, rarities, and float ranges.
 
