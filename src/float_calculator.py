@@ -817,13 +817,27 @@ def run_from_config(
         precision = getattr(settings, "PRECISION", None)
     if requested_target is None or precision is None:
         raise ValueError("本次运行必须提供期望磨损和精度")
+    remaining = config_path(settings.REMAINING_LIST_FILE)
+    result = result_path_override or config_path(settings.RESULT_FILE)
+    if getattr(settings, "INPUT_FILE", None):
+        source = config_path(settings.INPUT_FILE)
+        if source.exists():
+            entries = read_wear_entries(source)
+        else:
+            if announce:
+                print(f"未找到 {source}，使用模拟数据演示（每件磨损 0.2）。")
+            entries = [WearListEntry(None, "0.2")] * int(settings.COMBO_SIZE)
+            remaining = remaining.with_name("demo-remaining.txt")
+            if result_path_override is None:
+                result = result.with_name("demo-result.txt")
+        if len({path.resolve() for path in (source, remaining, result)}) != 3:
+            raise ValueError("输入文件、剩余列表和结果文件必须使用不同路径")
+        remaining.parent.mkdir(parents=True, exist_ok=True)
+        result.parent.mkdir(parents=True, exist_ok=True)
+        write_wear_entries(remaining, entries)
     execution = calculate_file(
-        remaining_path=config_path(settings.REMAINING_LIST_FILE),
-        result_path=(
-            result_path_override
-            if result_path_override is not None
-            else config_path(settings.RESULT_FILE)
-        ),
+        remaining_path=remaining,
+        result_path=result,
         requested_target=str(requested_target),
         precision=float(precision),
         combo_size=int(settings.COMBO_SIZE),

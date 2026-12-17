@@ -11,3 +11,13 @@ steam_gc_token.bin
 buff_recipes.db
 buff_recipes.db-wal
 buff_recipes.db-shm
+.env
+.env.*
+!.env.example
+*.bundle
+*.maFile
+*.key
+*.pem
+*.sqlite*
+*.log
+*.zip

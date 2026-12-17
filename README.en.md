@@ -24,7 +24,17 @@ Open PowerShell in the project directory and run the following command.
 
 The script installs missing Python and Steam GC bridge dependencies and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
 
-To build the portable package on Windows, run `py -m scripts.build_portable --version 1.0.0`. The ZIP and its SHA-256 checksum will be written to `dist/`.
+To build the portable package on Windows, run `py -m scripts.build_portable --version 1.0.1`. The ZIP and its SHA-256 checksum will be written to `dist/`.
+
+### Offline calculator
+
+Run this example from the source directory. In the portable edition, replace `py` with `.\python\python.exe`.
+
+```powershell
+py -m src.float_calculator --target-float 0.2 --precision 0.000001 --output-min 0 --output-max 1
+```
+
+Without an input file, the example uses ten simulated items with a float of 0.2. To use your own items, put one float per line in `data/private/wear-input.txt`. Each run reads that file afresh and saves the results and remaining items separately in the same directory.
 
 ## Screenshots
 
@@ -85,6 +95,10 @@ Check BUFF's official purchase history before placing another order. Pending bat
 ## Local data
 
 The server listens on the local machine only. Windows encrypts Steam login tokens and BUFF cookies. The app stores them alongside the dedicated BUFF browser profile and purchase history in `data/private/`. Git excludes these files through [.gitignore](.gitignore). Keep that directory on your machine when publishing the project.
+
+### Privacy checks for contributors
+
+Set your repository commit email to your GitHub address ending in `@users.noreply.github.com`. Run `git config --local core.hooksPath .githooks` in each new clone to check outgoing history for personal commit emails, possible Steam IDs, credentials and private files. Run `py scripts/check_privacy.py` to check HEAD and its ancestors manually. Review screenshots and other binary files separately.
 
 ## Tests
 

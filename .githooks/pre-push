@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for runner in py python3 python; do
+    if command -v "$runner" >/dev/null 2>&1; then
+        exec "$runner" -X utf8 scripts/check_privacy.py --pre-push
+    fi
+done
+echo "Privacy check requires Python 3." >&2
+exit 1

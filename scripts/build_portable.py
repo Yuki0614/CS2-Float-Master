@@ -24,6 +24,8 @@ NODE_ARCHIVE = f"{NODE_FOLDER}.zip"
 NODE_SHA256 = "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772"
 
 APP_FILES = (
+    ".gitignore",
+    "config.py",
     "Start CS2 Float Master.cmd",
     "README.md",
     "README.en.md",
@@ -32,6 +34,8 @@ APP_FILES = (
     "data/database/CSGO-API-LICENSE.txt",
     "data/database/gc_skin_keys.json",
     "data/database/skin_wear_ranges.json",
+    "docs/screenshots/buff-materials.png",
+    "docs/screenshots/inventory-materials.png",
     "docs/screenshots/skin-catalog.png",
     "docs/screenshots/target-float-tradeup.png",
     "gc_bridge/package.json",
@@ -120,7 +124,7 @@ def build(version: str, output: Path, cache: Path, npm: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.0.1")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "float-master-v1-runtimes")
     args = parser.parse_args()

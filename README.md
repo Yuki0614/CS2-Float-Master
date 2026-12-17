@@ -24,7 +24,17 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 
 脚本会在缺少依赖时安装 Python 和 Steam GC 桥接组件所需的库，并打开 [本地工作台](http://127.0.0.1:8776/)。按 Ctrl+C 停止服务。如果 8776 已被占用，可以指定其他空闲端口，例如运行 `.\start.ps1 -Port 8777`，并打开 [对应地址](http://127.0.0.1:8777/)。
 
-如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.0.0`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
+如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.0.1`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
+
+### 离线计算示例
+
+在源码根目录运行以下命令。便携版可将 `py` 换成 `.\python\python.exe`。
+
+```powershell
+py -m src.float_calculator --target-float 0.2 --precision 0.000001 --output-min 0 --output-max 1
+```
+
+首次运行时，计算器用 10 件磨损为 0.2 的模拟材料演示。在 `data/private/wear-input.txt` 中每行填一个磨损值，即可使用自己的材料。每次计算都会重新读取原始输入，并将结果和剩余清单写入同一目录的独立文件。
 
 ## 使用示意
 
@@ -85,6 +95,10 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 ## 本地数据
 
 服务只监听本机地址。Steam 登录令牌与 BUFF Cookie 使用 Windows 加密，和 BUFF 专用浏览器配置、购买记录一起保存在 `data/private/`。Git 会按 [.gitignore](.gitignore) 跳过这些本机文件。发布项目时，请将该目录留在本机。
+
+### 源码推送前检查
+
+将本仓库的 Git 提交邮箱设为自己的 GitHub 隐私邮箱（以 `@users.noreply.github.com` 结尾）。每次新克隆后运行 `git config --local core.hooksPath .githooks`，即可在推送前检查提交历史中的邮箱、疑似 SteamID、凭据和私有文件。也可以运行 `py scripts/check_privacy.py` 检查当前提交及其历史。截图和其他二进制内容需人工核对。
 
 ## 测试
 
