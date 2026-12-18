@@ -8,6 +8,7 @@ import json
 import mimetypes
 import secrets
 import socket
+import sys
 import time
 import webbrowser
 from http import HTTPStatus
@@ -360,6 +361,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(code, int) or code >= 400:
             super().log_request(code, size)
 
+    def log_message(self, format: str, *args: object) -> None:
+        # A detached launcher's stderr can disappear before send_response writes the headers.
+        if sys.stderr is None:
+            return
+        try:
+            super().log_message(format, *args)
+        except (OSError, ValueError):
+            pass
+
     def send_content(self, content: bytes, kind: str, status: HTTPStatus = HTTPStatus.OK) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -399,14 +409,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         return value
 
     def handle_error(self, error: Exception) -> None:
-        if isinstance(error, (BrokenPipeError, ConnectionResetError)):
-            return
         status = HTTPStatus.FORBIDDEN if isinstance(error, PermissionError) else HTTPStatus.BAD_REQUEST
         if not isinstance(error, (ValueError, OSError, SearchCancelled)):
             self.log_error("操作异常 (%s)", type(error).__name__)
             status = HTTPStatus.INTERNAL_SERVER_ERROR
         message = str(error) if status != HTTPStatus.INTERNAL_SERVER_ERROR else "操作失败，请查看服务窗口"
-        self.send_json({"error": message}, status)
+        try:
+            self.send_json({"error": message}, status)
+        except (BrokenPipeError, ConnectionResetError):
+            # Only a failed write to the browser means we cannot deliver the error.
+            return
 
     def serve_page(self, path: str) -> None:
         if path in PAGES:

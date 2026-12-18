@@ -1,4 +1,4 @@
-import {$, $$, api, bindSearch, busy, confirmAction, date, empty, materialTable, message, money, options, outcomeTable, resultText, safe} from "./common.js";
+import {$, $$, api, bindSearch, busy, confirmAction, date, empty, https, materialTable, message, money, options, outcomeTable, resultText, safe} from "./common.js";
 import {refreshGC} from "./steam.js";
 
 const sessionNames = {saved: "会话待验证", missing: "未绑定", expired: "会话已失效", active: "已绑定"};
@@ -76,7 +76,7 @@ export function initBuff() {
       } else if (checkout?.url?.startsWith("https://")) {
         payment = `<a class="button secondary" href="${safe(checkout.url)}" target="_blank" rel="noopener noreferrer">打开付款页面</a>`;
       }
-      const label = [row.name, row.payment_method, money(row.price_cents), row.bill_id].filter(Boolean).map(safe).join(" · ");
+      const label = [row.name, row.wear && `磨损 ${row.wear}`, row.payment_method, money(row.price_cents), row.bill_id].filter(Boolean).map(safe).join(" · ");
       const summary = `<strong>${label}</strong>`;
       if (!row.bill_id) return recoveryForm(row, session.last.receiver);
       return payment
@@ -293,7 +293,7 @@ export function initBuff() {
       setupOperation("purchase");
       message(notice, "已确认，正在提交 BUFF 订单…");
       const data = await api("/api/buff/purchase", {token: review.token, pay_methods: choices.map(choice => Number(choice.value))});
-      clearRecipe("购买请求结束", "在购买记录中查看已确认付款的材料。");
+      clearRecipe("购买请求结束", "在购买记录中查看完整配料方案和每件材料的状态。");
       checkoutLinks = data.checkouts ?? [];
       renderSession({...session, last: data});
       message(notice, data.message || "购买请求结束。", data.uncertain ? "info" : "success");
@@ -310,6 +310,46 @@ export function initBuff() {
   });
 
   return activate;
+}
+
+function planHistory(record) {
+  const key = row => JSON.stringify([row.plan_id, row.order_id]);
+  const attempts = new Map();
+  for (const row of record.closed ?? []) {
+    attempts.set(key(row), {row, status: row.confirmed_absent ? "未生成订单" : "已关闭"});
+  }
+  for (const row of record.pending ?? []) attempts.set(key(row), {row, status: "待核对"});
+  for (const row of record.orders) attempts.set(key(row), {row, status: "已购买"});
+
+  function table(items) {
+    const counts = new Map();
+    const rows = items.map((item, index) => {
+      const {row, status} = attempts.get(key(item)) ?? {row: item, status: "未提交"};
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+      const url = https(row.url, "buff.163.com");
+      const wear = safe(row.wear ?? "");
+      return `<tr><td><small class="number">${index + 1}</small> <strong>${safe(row.name)}</strong>
+        ${url ? `<a class="subline" href="${url}" target="_blank" rel="noopener noreferrer">查看 BUFF 商品 ↗</a>` : ""}</td>
+        <td><span class="order-state" data-state="${status}">${status}</span></td>
+        <td class="number">${wear ? `${wear} <button type="button" class="text-button" data-copy-wear="${wear}" aria-label="复制第 ${index + 1} 件磨损">复制</button>` : "—"}</td>
+        <td class="number">${safe(row.paint_seed ?? "—")}</td>
+        <td class="number">${row.price_cents == null ? "—" : money(row.price_cents)}</td></tr>`;
+    });
+    return `<div class="result-meta">${[...counts].map(([status, n]) => `<span>${status} <strong>${n} 件</strong></span>`).join("")}</div>
+      <div class="table-wrap"><table class="plan-table"><thead><tr><th scope="col">材料</th><th scope="col">购买状态</th>
+      <th scope="col">精确磨损</th><th scope="col">图案模板</th><th scope="col">核对价</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  }
+  const plans = record.plans ?? [];
+  const latest = plans.at(-1);
+  const legacy = [...record.orders, ...(record.pending ?? []), ...(record.closed ?? [])].filter(row => !row.plan_id);
+  const title = plan => plan.repair ? `补齐方案 · ${date(plan.created_at)}` : "原始配料方案";
+  const prior = plans.slice(0, -1).map(plan =>
+    `<details class="plan-archive"><summary>${title(plan)}（仅供对照）</summary>${table(plan.items)}</details>`).join("");
+  const old = legacy.length && (!latest || plans[0].repair)
+    ? `<p class="hint form-body">旧版记录仅保留当时已记录的材料，无法还原未保存的磨损。</p>${table(legacy)}` : "";
+  return `${latest ? `<div class="plan-title"><strong>${title(latest)}</strong>
+      <span class="hint">请按原始磨损核对在售商品。自行购买不会自动更新本页状态。</span></div>${table(latest.items)}` : ""}
+    ${prior}${old && latest ? `<details class="plan-archive"><summary>旧版订单</summary>${old}</details>` : old}`;
 }
 
 function recordStatus(record) {
@@ -332,10 +372,11 @@ export function initRecords() {
     if (!record) return;
     detail.innerHTML = `<div class="panel-heading"><h2>${safe(record.name)}</h2><span class="muted">${recordStatus(record)}</span></div>
       <div class="result-meta"><span>收货 SteamID <strong class="number">${safe(record.receiver)}</strong></span><span>期望磨损 <strong class="number">${safe(record.target_wear)}</strong></span><span>精度 <strong class="number">${safe(record.precision)}</strong></span></div>
-      ${record.orders.length ? materialTable(record.orders, "record") : ""}
+      ${record.pending?.length ? '<p class="feedback" data-kind="info">有订单待核对，请先确认付款结果，避免重复购买。</p>' : ""}
+      ${planHistory(record)}
       ${record.pending?.length ? `<div class="form-body stack"><strong>${record.pending.length} 笔订单待核对</strong>
         <a href="https://buff.163.com/market/buy_order/history?game=csgo" target="_blank" rel="noopener noreferrer">BUFF 官方购买记录</a>
-        ${record.pending.map(row => row.bill_id ? `<p>${safe(row.name)} · ${money(row.price_cents)} · ${safe(row.bill_id)}</p>` :
+        ${record.pending.map(row => row.bill_id ? `<p>${safe(row.name)} · 磨损 ${safe(row.wear ?? "—")} · ${money(row.price_cents)} · ${safe(row.bill_id)}</p>` :
           recoveryForm(row, record.receiver)).join("")}
         ${record.pending.some(row => row.bill_id) ? '<button class="secondary" id="record-recheck" type="button">核对付款</button>' : ""}</div>` : ""}
       ${(record.closed ?? []).map(row => `<p class="form-body">${safe(row.name)} · 挂单 ${safe(row.order_id)} · ${row.confirmed_absent ? "人工核实未生成订单" : "订单已关闭"}</p>`).join("")}
@@ -350,10 +391,10 @@ export function initRecords() {
     $("#records-count").textContent = `${records.length} 条记录`;
     if (!records.some(record => record.id === active)) active = records[0]?.id ?? "";
     list.innerHTML = records.length ? `<div class="table-wrap"><table>
-      <thead><tr><th scope="col">目标皮肤</th><th scope="col">购买时间</th><th scope="col">已购材料</th><th scope="col">总价</th><th scope="col">状态</th></tr></thead>
+      <thead><tr><th scope="col">目标皮肤</th><th scope="col">确认时间</th><th scope="col">已购材料</th><th scope="col">已购金额</th><th scope="col">状态</th></tr></thead>
       <tbody>${records.map(record => `<tr data-selected="${record.id === active}"><td><button type="button" class="text-button" data-record="${safe(record.id)}" aria-pressed="${record.id === active}">${safe(record.name)}</button></td>
       <td>${safe(date(record.created_at))}</td><td class="number">${record.orders.length}/10</td><td class="number">${money(record.orders.reduce((sum, order) => sum + order.price_cents, 0))}</td><td>${recordStatus(record)}</td></tr>`).join("")}</tbody></table></div>` :
-      empty("暂无购买记录", "确认付款的配料组合会出现在这里。");
+      empty("暂无购买记录", "确认下单后，完整配料方案会出现在这里。");
     showDetail();
   }
 
@@ -387,6 +428,17 @@ export function initRecords() {
     showDetail();
   });
   detail.addEventListener("click", async event => {
+    const copy = event.target.closest("[data-copy-wear]");
+    if (copy) {
+      try {
+        await navigator.clipboard.writeText(copy.dataset.copyWear);
+        copy.textContent = "已复制";
+      } catch {
+        copy.textContent = "请手动复制";
+      }
+      setTimeout(() => { copy.textContent = "复制"; }, 1800);
+      return;
+    }
     const button = event.target.closest("#record-execute, #record-delete, #record-recheck, [data-recover], [data-absent]");
     const record = records.find(item => item.id === active);
     if (!button || !record || working || loading) return;

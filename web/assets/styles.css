@@ -182,6 +182,15 @@ details > summary:hover { text-decoration: underline; text-underline-offset: .2e
 #buff-status[data-phase="active"] { color: var(--primary); }
 #buff-status[data-phase="expired"] { color: var(--danger); }
 .table-wrap { max-width: 100%; overflow-x: auto; }
+.plan-title { padding: 14px 21px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.plan-table td:first-child { min-width: 175px; }
+.plan-table a { width: fit-content; color: var(--primary); }
+.plan-table .text-button { margin-inline-start: 6px; min-height: 32px; }
+.order-state { white-space: nowrap; font-size: .85rem; font-weight: 650; padding: 4px 9px; border-radius: 6px; background: var(--surface-soft); color: var(--muted); }
+.order-state[data-state="已购买"] { background: var(--primary-wash); color: var(--primary); }
+.order-state[data-state="待核对"] { background: #fff0cf; color: #744510; }
+.plan-archive { border-top: 1px solid var(--line); }
+.plan-archive summary { padding: 12px 21px; cursor: pointer; color: var(--primary); font-weight: 650; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { padding: 10px 15px; text-align: start; vertical-align: middle; }
 th:first-child, td:first-child { padding-inline-start: 21px; }

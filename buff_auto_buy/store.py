@@ -184,7 +184,7 @@ class Store:
                 "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (RECIPE_JOURNAL, data),
             )
-        if journal.get("orders") or journal.get("pending") or journal.get("closed"):
+        if journal.get("plans") or journal.get("orders") or journal.get("pending") or journal.get("closed"):
             connection.execute(
                 "INSERT INTO buff_recipe_history(id, created_at, purchase) VALUES (?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET purchase = excluded.purchase WHERE craft_state = 'ready'",

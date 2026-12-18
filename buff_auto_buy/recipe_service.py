@@ -540,6 +540,13 @@ class RecipeService:
             if previous and previous.get("pending"):
                 raise ValueError("上一组有订单待核对，已停止下单")
             journal = previous if recipe.fixed_count else None
+            if recipe.fixed_count and (
+                not journal or journal["receiver"] != receiver
+                or [r["order_id"] for r in journal["orders"]] != [
+                    row.listing.order_id for row in recipe.solution.materials[:recipe.fixed_count]
+                ]
+            ):
+                raise ValueError("已购材料发生变化，请重新搜索补齐方案")
             if journal is None:
                 prefix = "StatTrak™ " if recipe.solution.materials[0].goods.variant == "StatTrak™" else ""
                 journal = {"name": prefix + recipe.target.name, "target_wear": recipe.target_wear,
@@ -549,6 +556,19 @@ class RecipeService:
             journal.setdefault("created_at", store.now())
             journal.setdefault("receiver_label", next((a["label"] for a in self._accounts if a["steam_id"] == receiver), receiver))
             rows = recipe.solution.materials[recipe.fixed_count:]
+            # Persist the complete reviewed combination before the first network call.
+            # A later repair can reuse a closed listing, so scope attempts to this plan.
+            planned = [
+                {**row.public(), "skin_id": row.goods.skin.id, "variant": row.goods.variant,
+                 "asset_id": row.asset_id, "paint_seed": row.paint_seed, "price_cents": payment.final_price_cents,
+                 "payment_method": payment.method_name, "plan_id": recipe.id}
+                for row, payment in zip(rows, payments, strict=True)
+            ]
+            journal.setdefault("plans", []).append({
+                "created_at": store.now(), "repair": bool(recipe.fixed_count),
+                "items": [*journal["orders"], *planned],
+            })
+            store.save_recipe_progress(journal)
             pending = []
             checkouts = []
             problem = ""
@@ -557,9 +577,7 @@ class RecipeService:
                     problem = "已停止提交剩余挂单"
                     break
                 progress(f"提交整组购买 · {index}/{len(rows)} · {row.goods.name}")
-                attempt = {**row.public(), "skin_id": row.goods.skin.id, "variant": row.goods.variant,
-                           "asset_id": row.asset_id, "paint_seed": row.paint_seed, "price_cents": payment.final_price_cents,
-                           "payment_method": payment.method_name}
+                attempt = planned[index - 1].copy()
                 if not store.claim_recipe_order(row.listing.order_id, {**journal, "pending": [*pending, attempt],
                                                                      "uncertain": attempt}):
                     problem = "挂单已提交过，已停止提交剩余挂单"

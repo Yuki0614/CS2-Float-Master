@@ -24,7 +24,7 @@ Open PowerShell in the project directory and run the following command.
 
 The script installs missing Python and Steam GC bridge dependencies and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
 
-To build the portable package on Windows, run `py -m scripts.build_portable --version 1.0.1`. The ZIP and its SHA-256 checksum will be written to `dist/`.
+To build the portable package on Windows, run `py -m scripts.build_portable --version 1.1.0`. The ZIP and its SHA-256 checksum will be written to `dist/`.
 
 ### Offline calculator
 
@@ -83,6 +83,12 @@ The skin catalog lists each collection's skins, rarities, and float ranges.
 Target-float searches use `float32` arithmetic. A result must fall within `[target float, target float + precision)`. **Find one** (计算一件) stops at the first match. **Find all combinations** (计算所有组合) keeps looking for groups with no shared materials, sampling up to five times per group.
 
 The bundled skin catalog is generated from ByMykel's [CSGO-API](https://github.com/ByMykel/CSGO-API). [Upstream MIT license](data/database/CSGO-API-LICENSE.txt)
+
+### Completing a partial purchase
+
+Starting in v1.1.0, confirming a purchase saves all ten materials before the first order is sent. Open Purchase History (购买记录) to see each item's status, copy its exact wear, or open its BUFF product page. Listings and prices may change. Older records can show only the materials previously saved.
+
+Resolve pending orders first. Purchases made manually outside the app do not update the confirmed count, so avoid ordering the same items again. Alternatively, use 补齐上次购买 to keep confirmed items and search for replacements. After confirming a new combination, expand the original plan for comparison. Only verified orders count toward the paid total and trade-up execution.
 
 ### Recovering a timed-out purchase
 

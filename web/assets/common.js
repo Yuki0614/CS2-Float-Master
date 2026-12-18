@@ -154,12 +154,12 @@ export function outcomeTable(outcomes, targetId) {
 
 export function materialTable(items, mode = "steam") {
   const market = mode !== "steam";
-  const header = market ? (mode === "record" ? "图案模板" : "状态") : "库存来源";
+  const header = market ? "状态" : "库存来源";
   return `<div class="table-wrap"><table><thead><tr><th scope="col">材料</th><th scope="col">磨损</th><th scope="col">${header}</th>${market ? '<th scope="col">价格</th>' : ""}</tr></thead><tbody>
     ${items.map(item => {
       const url = mode === "buff" ? https(item.url, "buff.163.com") : "";
       const label = safe(item.name);
-      const location = mode === "record" ? safe(item.paint_seed ?? "—") : mode === "buff" ? (item.paid ? "已购买" : "在售") :
+      const location = market ? (item.paid ? "已购买" : "在售") :
         safe(item.casket_name || (item.casket_id ? `库存组件 ${item.casket_id}` : "普通库存"));
       return `<tr><td><strong>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>` : label}</strong>${item.asset_id && !market ? `<small class="number subline">ID ${safe(item.asset_id)}</small>` : ""}</td>
         <td class="number">${safe(wear(item.wear))}</td><td>${location}</td>${market ? `<td class="number">${money(item.price_cents)}</td>` : ""}</tr>`;
