@@ -80,6 +80,8 @@ The skin catalog lists each collection's skins, rarities, and float ranges.
 | Database (数据库) | Search skins, collections, and weapon cases, check float ranges, and update the catalog online. |
 | Manual 10-to-1 (指定 10 合 1) | Enter or paste ten item names and floats to see all possible outputs, their floats, and their probabilities. When pasting, use one item name and float per line. |
 
+In BUFF Materials, Target Float Trade-up and Manual 10-to-1, search for `红线` to see both standard and StatTrak™ versions. Type `ST 红线` or paste `AK-47（StatTrak™） | 红线 (久经沙场)` to narrow the results. A StatTrak™ target uses only StatTrak™ inputs.
+
 Target-float searches use `float32` arithmetic. A result must fall within `[target float, target float + precision)`. **Find one** (计算一件) stops at the first match. **Find all combinations** (计算所有组合) keeps looking for groups with no shared materials, sampling up to five times per group.
 
 The bundled skin catalog is generated from ByMykel's [CSGO-API](https://github.com/ByMykel/CSGO-API). [Upstream MIT license](data/database/CSGO-API-LICENSE.txt)

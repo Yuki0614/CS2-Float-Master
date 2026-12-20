@@ -221,6 +221,7 @@ class WebApplication:
                              target_skin_value=str(payload.get("target_skin") or ""),
                              target_float_value=payload.get("target_float"),
                              precision_value=payload.get("precision"),
+                             target_variant=payload.get("target_variant"),
                              max_groups=max_groups, should_stop=should_stop)
         result["steam_id"] = expected
         result["account_name"] = snapshot.get("account_name")
@@ -448,16 +449,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             path = parsed.path
             if path == "/api/meta":
                 self.send_json(self.app.meta())
-            elif path in {"/api/skins", "/api/special/targets"}:
+            elif path in {"/api/skins", "/api/special/targets", "/api/contract/materials"}:
                 limit = max(1, min(int(query.get("limit", "30")), 100))
                 search = query.get("q", "")
                 if path == "/api/skins":
                     self.send_json(self.app.search_skins(search, limit))
                 else:
-                    skins = self.app.database.search_skins(search, limit=None)
-                    targets = [skin.public_dict() for skin in skins
-                               if skin.rarity_rank in range(1, 6) and skin.collection_ids]
-                    self.send_json({"items": targets[:limit]})
+                    items = self.app.database.contract_suggestions(
+                        search, outputs=path == "/api/special/targets", limit=limit)
+                    self.send_json({"items": items})
             elif path in {"/api/catalog/groups", "/api/catalog/group"}:
                 kind = query.get("kind", "collections")
                 if kind not in {"collections", "cases"}:

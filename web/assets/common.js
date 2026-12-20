@@ -158,7 +158,7 @@ export function materialTable(items, mode = "steam") {
   return `<div class="table-wrap"><table><thead><tr><th scope="col">材料</th><th scope="col">磨损</th><th scope="col">${header}</th>${market ? '<th scope="col">价格</th>' : ""}</tr></thead><tbody>
     ${items.map(item => {
       const url = mode === "buff" ? https(item.url, "buff.163.com") : "";
-      const label = safe(item.name);
+      const label = safe(!market && item.variant === "StatTrak™" ? "StatTrak™ " + item.name : item.name);
       const location = market ? (item.paid ? "已购买" : "在售") :
         safe(item.casket_name || (item.casket_id ? `库存组件 ${item.casket_id}` : "普通库存"));
       return `<tr><td><strong>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>` : label}</strong>${item.asset_id && !market ? `<small class="number subline">ID ${safe(item.asset_id)}</small>` : ""}</td>

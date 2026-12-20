@@ -15,8 +15,8 @@ from urllib.parse import urlencode
 
 from src.float_calculator import SearchCancelled
 from src.live_special import validate_live_target
-from src.skin_range_db import SkinRangeDatabase, SkinRecord, normalize_skin_name
-from src.tradeup import ResolvedInput, STATTRAK_PATTERN, SOUVENIR_PATTERN, calculate_contract
+from src.skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
+from src.tradeup import ResolvedInput, calculate_contract
 
 from .recipe_market import BUYER_MODES, BUY_HISTORY, Goods, Material, Solution, discover_goods, read_listings
 from .recipe_search import listing_pages, next_round, normalized_wear, refine_solution, solution_is_current
@@ -38,17 +38,7 @@ T = TypeVar("T")
 
 
 def search_recipe_targets(database: SkinRangeDatabase, query: str) -> list[str]:
-    """Match words in a local skin name and keep only ten-item contract outputs."""
-    normalized = normalize_skin_name(query).casefold()
-    words = normalized.replace("|", " ").split()
-    if not words:
-        return []
-    eligible = {target for skin in database.skins if skin.can_trade_up for target in skin.outcome_ids}
-    prefix = "StatTrak™ " if STATTRAK_PATTERN.match(query) else ""
-    matches = [skin.name for skin in database.search_skins(words[0], limit=None)
-               if skin.id in eligible and all(word in skin.name.casefold() for word in words)]
-    names = sorted(dict.fromkeys(matches), key=lambda name: name.casefold() != normalized)
-    return [prefix + name for name in names[:16]]
+    return [item["name"] for item in database.contract_suggestions(query, outputs=True, limit=16)]
 
 
 @dataclass(frozen=True)
@@ -209,12 +199,15 @@ class RecipeService:
                 journal = self.last_purchase() or {}
                 fixed = self._read_paid(database, journal)
                 name, wear, precision, receiver = (journal[key] for key in ("name", "target_wear", "precision", "receiver"))
-            if SOUVENIR_PATTERN.match(name) or "（纪念品）" in name:
+            variant = skin_variant(name)
+            if variant == "纪念品":
                 raise ValueError("纪念品材料汰换后产出普通饰品，请输入普通版本的目标名称")
-            stattrak = bool(STATTRAK_PATTERN.match(name))
+            stattrak = variant == TRACKED
             target, lower, upper, _, ranges = validate_live_target(
                 database, target_skin_value=name, target_float_value=wear, precision_value=precision)
+            target_name = target.display_name(variant)
             skins = [skin for skin in database.skins if target.id in skin.outcome_ids
+                     and (not stattrak or skin.stattrak)
                      and skin.can_trade_up and skin.rarity_rank == target.rarity_rank - 1]
             if not skins:
                 raise ValueError("皮肤目录内找不到该目标的上一品质材料")
@@ -325,13 +318,13 @@ class RecipeService:
             scope = {"candidate_count": len(candidates), "request_count": requests, "notice": notice,
                      "skin_count": len(skins), "covered_skin_count": len(coverage), "optimal": solution.optimal}
             if not solution.materials:
-                return {**scope, "items": [], "target": target.name}
+                return {**scope, "items": [], "target": target_name}
             recipe = Recipe(uuid4().hex, target, wear, precision, solution, len(fixed), receiver)
             inputs = [ResolvedInput(i, row.goods.name, row.wear_text, row.goods.skin, row.wear_item(),
                                     row.goods.variant, row.asset_id) for i, row in enumerate(solution.materials, 1)]
             contract = calculate_contract(inputs, database)
             self._recipe = recipe
-            return {**scope, "id": recipe.id, "target": target.name, "wear": format(solution.wear, ".17g"),
+            return {**scope, "id": recipe.id, "target": target_name, "wear": format(solution.wear, ".17g"),
                     "receiver": receiver,
                     "price_cents": sum(row.listing.price_cents for row in solution.materials[len(fixed):]),
                     "items": [{**row.public(), "paid": i < len(fixed)} for i, row in enumerate(solution.materials)],

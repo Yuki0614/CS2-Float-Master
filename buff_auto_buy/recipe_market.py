@@ -14,7 +14,7 @@ from src.float_calculator import (
     SearchCancelled, WearItem, WearRanges, _normalized_item_value,
     _output_from_normalized_total, calculate_output_float, float32,
 )
-from src.skin_range_db import SkinRecord, normalize_skin_name
+from src.skin_range_db import TRACKED, SkinRecord, normalize_skin_name, skin_variant
 
 from .service import BuffGateway, Listing, cents
 
@@ -70,14 +70,17 @@ def discover_goods(gateway: BuffGateway, skin: SkinRecord, stattrak: bool, *,
             raise ValueError("BUFF 商品搜索未返回商品列表")
         for item in data["items"]:
             name = str(item.get("name") or "")
-            market_name = str(item.get("market_hash_name") or "").casefold()
+            market_name = str(item.get("market_hash_name") or "").strip().casefold()
             souvenir = market_name.startswith("souvenir ")
             tracked = market_name.startswith(("stattrak ", "stattrak™ "))
             if not market_name or tracked != stattrak:
                 continue
+            # Never let a conflicting localized label select the wrong order.
+            variant = TRACKED if tracked else "纪念品" if souvenir else "普通"
+            if skin_variant(name) not in ("普通", variant):
+                continue
             exterior = EXTERIOR.search(name)
-            base = name.replace("（纪念品）", "").replace("(纪念品)", "").replace("（StatTrak™）", "")
-            if exterior is None or normalize_skin_name(base).casefold() != normalize_skin_name(skin.name).casefold():
+            if exterior is None or normalize_skin_name(name).casefold() != normalize_skin_name(skin.name).casefold():
                 continue
             goods_id = str(item.get("id") or "")
             if not goods_id.isdigit():
@@ -87,7 +90,6 @@ def discover_goods(gateway: BuffGateway, skin: SkinRecord, stattrak: bool, *,
                 floor = max(0, cents(item.get("sell_min_price") or 0))
             except (ValueError, TypeError, OverflowError):
                 floor = 0
-            variant = "StatTrak™" if tracked else "纪念品" if souvenir else "普通"
             result[goods_id] = Goods(goods_id, name, skin, variant, max(low, skin.minimum), min(high, skin.maximum), floor)
         total_pages = int(data.get("total_page") or 1)
         if page >= total_pages:

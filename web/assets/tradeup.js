@@ -72,7 +72,7 @@ export function initSpecial() {
       return;
     }
     const payload = {
-      target_skin: target.id, target_float: $("#special-wear").value.trim(),
+      target_skin: target.id, target_variant: target.variant, target_float: $("#special-wear").value.trim(),
       precision: $("#special-precision").value.trim(), search_id: crypto.randomUUID(),
     };
     const onlyOne = event.submitter?.value === "one";
@@ -178,16 +178,12 @@ export function initContract() {
   const target = $("#contract-results");
   const rows = $("#contract-rows");
   rows.innerHTML = Array.from({length: 10}, (_, i) => `<div class="contract-row"><span class="number" aria-hidden="true">${i + 1}</span>
-    <div class="autocomplete"><input id="contract-name-${i}" name="skin" aria-label="第 ${i + 1} 件皮肤名称" placeholder="搜索或输入皮肤名称" required></div>
+    <div class="autocomplete"><input id="contract-name-${i}" name="skin" aria-label="第 ${i + 1} 件皮肤名称" placeholder="输入皮肤名或计数器 + 皮肤名" required></div>
     <input name="wear" class="number" aria-label="第 ${i + 1} 件磨损" placeholder="0.000000" inputmode="decimal" required></div>`).join("");
   const fields = $$("input[name=skin]", rows);
   const wears = $$("input[name=wear]", rows);
-  fields.forEach(field => bindSearch(field, "/api/skins", {
+  fields.forEach(field => bindSearch(field, "/api/contract/materials", {
     hint: skin => `${skin.rarity.name} · ${skin.min} – ${skin.max}`,
-    name: skin => {
-      const prefix = field.value.trim().match(/^(StatTrak(?:™)?|纪念品)\s*/i);
-      return prefix ? `${/^StatTrak/i.test(prefix[1]) ? "StatTrak™" : "纪念品"} ${skin.name}` : skin.name;
-    },
   }));
   form.addEventListener("input", () => { target.hidden = true; message(notice); });
   $("#contract-clear").addEventListener("click", () => {

@@ -19,13 +19,17 @@ EXTERIOR_SUFFIX = re.compile(
     r")[\)）]\s*$",
     re.IGNORECASE,
 )
-QUALITY_PREFIX = re.compile(
-    r"^\s*(?:(?:StatTrak™|StatTrak|纪念品|Souvenir)\s+)+",
-    re.IGNORECASE,
-)
+# Steam uses a prefix, while BUFF also inserts the variant after the weapon.
+TRACKED = "StatTrak™"
+_TRACKED_MARK = r"(?:StatTrak(?:™)?|计数器|暗金|(?<![a-z])ST(?![a-z]))"
+_SOUVENIR_MARK = r"(?:纪念品|Souvenir)"
+TRACKED_MARK = re.compile(rf"[（(]\s*{_TRACKED_MARK}\s*[）)]|{_TRACKED_MARK}", re.IGNORECASE)
+SOUVENIR_MARK = re.compile(rf"[（(]\s*{_SOUVENIR_MARK}\s*[）)]|{_SOUVENIR_MARK}", re.IGNORECASE)
 WEAPON_NAME_ALIASES = {
     "加利尔 AR": "加利尔AR",
     "格洛克 18 型": "格洛克18型",
+    "USP 消音版": "USP消音版",
+    "M4A1 消音版": "M4A1消音版",
 }
 
 
@@ -55,11 +59,15 @@ class SkinRecord:
     outcome_ids: tuple[str, ...]
     def_index: Optional[int] = None
     paint_index: Optional[int] = None
+    stattrak: bool = False
 
-    def public_dict(self) -> dict[str, Any]:
+    def display_name(self, variant: str) -> str:
+        return f"{variant} {self.name}" if variant in (TRACKED, "纪念品") else self.name
+
+    def public_dict(self, variant: str = "普通") -> dict[str, Any]:
         return {
             "id": self.id,
-            "name": self.name,
+            "name": self.display_name(variant),
             "weapon": self.weapon,
             "category": self.category,
             "rarity": {
@@ -78,8 +86,16 @@ class SkinRecord:
         }
 
 
+def skin_variant(name: str) -> str:
+    if TRACKED_MARK.search(name):
+        if SOUVENIR_MARK.search(name):
+            raise ValueError("计数器和纪念品不能同时选择")
+        return TRACKED
+    return "纪念品" if SOUVENIR_MARK.search(name) else "普通"
+
+
 def normalize_skin_name(name: str) -> str:
-    normalized = QUALITY_PREFIX.sub("", str(name).strip())
+    normalized = SOUVENIR_MARK.sub("", TRACKED_MARK.sub("", str(name))).strip()
     normalized = EXTERIOR_SUFFIX.sub("", normalized)
     normalized = " ".join(normalized.split())
     weapon_name, separator, finish_name = normalized.partition("|")
@@ -154,6 +170,7 @@ class SkinRangeDatabase:
                     collection_ids=tuple(str(item) for item in value.get("collection_ids", [])),
                     crate_ids=tuple(str(item) for item in value.get("crate_ids", [])),
                     can_trade_up=bool(value.get("can_trade_up")),
+                    stattrak=bool(value.get("stattrak")),
                     outcome_ids=tuple(str(item) for item in value.get("outcome_ids", [])),
                     def_index=int(gc_key["def_index"]) if gc_key.get("def_index") else None,
                     paint_index=int(gc_key["paint_index"]) if gc_key.get("paint_index") else None,
@@ -216,6 +233,34 @@ class SkinRangeDatabase:
                 )
             )
         return values if limit is None else values[: max(1, min(int(limit), 200))]
+
+    def contract_suggestions(self, query: str, *, outputs: bool, limit: int) -> list[dict[str, Any]]:
+        """Keep the catalog ID and selected variant separate for trade-up searches."""
+        requested = skin_variant(query)
+        normalized = normalize_skin_name(query).casefold()
+        words = normalized.replace("|", " ").replace("-", "").split()
+        if (not words and requested == "普通") or (outputs and requested == "纪念品"):
+            return []
+        eligible = {sid for s in self.skins if s.can_trade_up for sid in s.outcome_ids} if outputs else set()
+        matches = []
+        for skin in self.skins:
+            if (outputs and skin.id not in eligible) or (not outputs and not skin.can_trade_up):
+                continue
+            key = skin.name.casefold().replace("-", "").replace(" | ", "").replace(" ", "")
+            if all(word in key for word in words):
+                matches.append(skin)
+        matches.sort(key=lambda s: (s.name.casefold() != normalized, not s.name.casefold().startswith(normalized),
+                                    len(s.name), s.name))
+        variants = [requested] if requested != "普通" else ["普通", TRACKED]
+        suggestions = []
+        for skin in matches:
+            for variant in variants:
+                if variant == TRACKED and not skin.stattrak:
+                    continue
+                suggestions.append({**skin.public_dict(variant), "variant": variant})
+                if len(suggestions) >= limit:
+                    return suggestions
+        return suggestions
 
     def collection(self, collection_id: str) -> Optional[dict[str, Any]]:
         return self._collections_by_id.get(str(collection_id))

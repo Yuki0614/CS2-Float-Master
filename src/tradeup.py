@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Optional, Sequence
@@ -17,11 +16,8 @@ from .float_calculator import (
     float32_ceiling,
     parse_wear_ranges,
 )
-from .skin_range_db import SkinRangeDatabase, SkinRecord
+from .skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
 
-
-STATTRAK_PATTERN = re.compile(r"^\s*StatTrak(?:™)?\s+", re.IGNORECASE)
-SOUVENIR_PATTERN = re.compile(r"^\s*(?:纪念品|Souvenir)\s+", re.IGNORECASE)
 
 SPECIAL_SEARCH_WINDOW_SIZE = 30
 SPECIAL_SEARCH_WINDOW_STEP = 5
@@ -52,14 +48,6 @@ def exterior_name(value: float) -> str:
     return "战痕累累"
 
 
-def _variant(name: str) -> str:
-    if STATTRAK_PATTERN.match(name):
-        return "StatTrak™"
-    if SOUVENIR_PATTERN.match(name):
-        return "纪念品"
-    return "普通"
-
-
 def _contract_class(variant: str) -> str:
     """纪念品自 2026-05 起可与普通品质混合；StatTrak™ 仍独立。"""
 
@@ -80,6 +68,9 @@ def resolve_inputs(
         skin = database.skin(name)
         if skin is None:
             raise ValueError(f"第 {position} 件皮肤“{name}”不在数据库中")
+        variant = skin_variant(name)
+        if variant == TRACKED and not skin.stattrak:
+            raise ValueError(f"第 {position} 件皮肤“{skin.name}”没有 StatTrak™ 计数器版本")
         try:
             wear = float(wear_text)
         except ValueError as exc:
@@ -104,7 +95,7 @@ def resolve_inputs(
                     input_min=float32(skin.minimum),
                     input_max=float32(skin.maximum),
                 ),
-                variant=_variant(name),
+                variant=variant,
                 asset_id=str(entry.get("asset_id") or "").strip(),
             )
         )
@@ -221,7 +212,7 @@ def calculate_contract(
         output_float = calculate_output_float(wear_items, ranges)
         outcomes.append(
             {
-                "skin": skin.public_dict(),
+                "skin": skin.public_dict(variant),
                 "probability": probability,
                 "percent": probability * 100,
                 "wear": output_float,
@@ -266,6 +257,7 @@ def search_special(
         raise ValueError("精度必须是大于 0 的有限数值")
     target_float = float32_ceiling(target_float_value)
 
+    target_variant = skin_variant(target_skin_value or "")
     target_skin = database.skin(target_skin_value or "") if target_skin_value else None
     if target_skin_value and target_skin is None:
         raise ValueError(f"目标皮肤“{target_skin_value}”不在数据库中")
@@ -293,7 +285,9 @@ def search_special(
                 grouped[(value.skin.rarity_rank, _contract_class(value.variant))].append(value)
 
         candidate_groups: list[list[ResolvedInput]] = []
-        for (rank, _variant_name), values in grouped.items():
+        for (rank, variant_name), values in grouped.items():
+            if target_variant == TRACKED and variant_name != "stattrak":
+                continue
             if rank is None or len(values) < 10:
                 continue
             if target_skin is not None:
@@ -437,7 +431,7 @@ def search_special(
     else:
         stop_reason = "剩余库存不足 10 件" if len(remaining) < 10 else "剩余库存中没有符合目标区间的有效组合"
     return {
-        "target_skin": target_skin.public_dict() if target_skin else None,
+        "target_skin": target_skin.public_dict(target_variant) if target_skin else None,
         "target_float": target_float,
         "precision": precision,
         "position_scheme": "remaining_inventory",

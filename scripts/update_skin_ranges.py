@@ -160,6 +160,7 @@ def build_database(
                 "collection_ids": collection_ids,
                 "crate_ids": sorted(_id_list(item.get("crates"))),
                 "can_trade_up": bool(outcome_ids),
+                "stattrak": bool(item.get("stattrak")),
                 "outcome_ids": outcome_ids,
             }
         )

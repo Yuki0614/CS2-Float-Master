@@ -14,7 +14,7 @@ from .float_calculator import (
     SearchCancelled, WearRanges, _normalized_item_value, _safe_real_sum_radius,
     calculate_output_float, float32_ceiling, output_interval_is_reachable, parse_wear_ranges,
 )
-from .skin_range_db import SkinRangeDatabase, SkinRecord
+from .skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
 from .tradeup import ResolvedInput, _contract_class, calculate_contract, resolve_inputs
 
 
@@ -115,6 +115,8 @@ def validate_live_target(
     target = database.skin(target_skin_value)
     if target is None or target.rarity_rank is None or target.rarity_rank < 1:
         raise ValueError("请选择可以由下一品质汰换得到的目标皮肤")
+    if skin_variant(target_skin_value) == TRACKED and not target.stattrak:
+        raise ValueError("该目标皮肤没有 StatTrak™ 计数器版本")
     try:
         desired = float(target_float_value)
         precision = float(precision_value)
@@ -145,23 +147,35 @@ def validate_live_target(
 def search_live(
     inputs: list[ResolvedInput], database: SkinRangeDatabase, *, target_skin_value: str,
     target_float_value: object, precision_value: object, max_groups: int | None = None,
+    target_variant: str | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     target, target_float, upper_bound, precision, ranges = validate_live_target(
         database, target_skin_value=target_skin_value,
         target_float_value=target_float_value, precision_value=precision_value,
     )
+    # Older callers supplying only a catalog ID search both classes separately.
+    if skin_variant(target_skin_value) == TRACKED:
+        target_variant = TRACKED
+    if target_variant not in (None, "普通", TRACKED):
+        raise ValueError("请选择普通或 StatTrak™ 计数器目标")
+    if target_variant == TRACKED and not target.stattrak:
+        raise ValueError("该目标皮肤没有 StatTrak™ 计数器版本")
     threshold = (target_float - target.minimum) / (target.maximum - target.minimum)
     eligible = [
         value for value in inputs
         if value.skin.rarity_rank == target.rarity_rank - 1
         and value.skin.can_trade_up
         and target.id in value.skin.outcome_ids
+        and (target_variant is None or _contract_class(value.variant) == _contract_class(target_variant))
     ]
     by_class: dict[str, list[ResolvedInput]] = defaultdict(list)
     for value in eligible:
         by_class[_contract_class(value.variant)].append(value)
     if not any(len(values) >= 10 for values in by_class.values()):
+        if target_variant:
+            label = "普通（含纪念品）" if target_variant == "普通" else TRACKED
+            raise NoMatchingCombination(f"符合目标的{label}材料有 {len(eligible)} 件，还缺 {10 - len(eligible)} 件。")
         normal = len(by_class.get("normal", ()))
         stattrak = len(by_class.get("stattrak", ()))
         raise NoMatchingCombination(
@@ -215,7 +229,7 @@ def search_live(
             break
     if not groups:
         raise NoMatchingCombination("本轮抽样未找到目标组合，可重新搜索、放宽精度或增加该目标的下级库存")
-    return {"target_skin": target.public_dict(), "target_float": target_float,
+    return {"target_skin": target.public_dict(target_variant or "普通"), "target_float": target_float,
             "precision": precision, "position_scheme": "gc_inventory", "groups": groups,
             "group_count": len(groups), "remaining_count": len(eligible) - len(groups) * 10,
             "input_count": len(inputs), "included_count": len(eligible), "excluded_count": len(inputs) - len(eligible),
