@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 from buff_auto_buy.browser_cookie import capture_buff_cookie, open_buff_verification
 from buff_auto_buy.recipe_service import RecipeService, search_recipe_targets
-from buff_auto_buy.service import BuyerService
+from buff_auto_buy.service import BuffVerificationRequired, BuyerService
 from buff_auto_buy.store import Store
 from scripts import update_skin_ranges
 
@@ -420,7 +420,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.log_error("操作异常 (%s)", type(error).__name__)
             status = HTTPStatus.INTERNAL_SERVER_ERROR
         message = str(error) if status != HTTPStatus.INTERNAL_SERVER_ERROR else "操作失败，请查看服务窗口"
-        self.send_json({"error": message}, status)
+        payload = {"error": message}
+        if isinstance(error, BuffVerificationRequired):
+            payload["code"] = "buff_steam_verification"
+        self.send_json(payload, status)
 
     def serve_page(self, path: str) -> None:
         if path in PAGES:

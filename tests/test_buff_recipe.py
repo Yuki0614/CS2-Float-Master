@@ -15,7 +15,7 @@ from buff_auto_buy.recipe_search import ABOVE, BELOW, listing_pages, next_round,
 from buff_auto_buy.recipe_service import Recipe, RecipeService
 from buff_auto_buy.service import (
     DEFAULT_CONFIG, BuffAuthenticationError, BuffCandidateUnavailable, BuffGateway, BuffRateLimitError, BuyerService,
-    Listing, PurchasePlan,
+    BuffVerificationRequired, Listing, PurchasePlan,
 )
 from buff_auto_buy.store import Store
 from src.float_calculator import calculate_output_float, parse_wear_ranges
@@ -121,6 +121,17 @@ def test_payment_recheck_rejects_seller_delivery(store):
     gateway.request_json.return_value = {"code": "OK", "data": {"items": [{"id": "bill-1", "buyer_steamid": STEAM_ID, "sell_order_id": "order-00",
                               "game": "csgo", "mode": 2, "state": "TO_DELIVER", "progress": 309}]}}
     assert service._check_orders(gateway, {"bill-1": "order-00"}, STEAM_ID, wait_for_payment=False) == (set(), set())
+
+
+def test_buff_binding_explains_steam_verification_before_saving(store):
+    service = RecipeService(BuyerService(store))
+    with patch.object(BuffGateway, "request_json", return_value={"code": "SMS Logged In Needs Verification"}):
+        with pytest.raises(BuffVerificationRequired) as exc:
+            service.save_cookie("session=test; csrf_token=test")
+    message = str(exc.value)
+    assert "短信" not in message
+    assert all(step in message for step in ("打开 BUFF 验证", "任选一件商品", "「购买」", "登录绑定的 Steam 账号", "无需下单或付款"))
+    assert not store.has_cookie()
 
 
 def test_bound_account_selection_and_session_expiry(store):

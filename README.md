@@ -86,6 +86,10 @@ py -m src.float_calculator --target-float 0.2 --precision 0.000001 --output-min 
 
 随项目提供的皮肤目录基于 ByMykel 的 [CSGO-API](https://github.com/ByMykel/CSGO-API) 生成。[上游 MIT 许可](data/database/CSGO-API-LICENSE.txt)
 
+### BUFF 提示验证 Steam 账号时怎么办
+
+在「BUFF 配料」的「BUFF 账号」中点击「打开 BUFF 验证」。在 BUFF 网页任选一件商品，点击「购买」，在弹窗中登录 BUFF 绑定的 Steam 账号即可。**无需下单或付款。** 返回工作台，点击「使用 Edge 登录 BUFF」或重新导入验证后的 Cookie。
+
 ### 部分购买后如何补齐
 
 从 v1.1.0 起，点击「确认下单」后，程序会在提交第一笔订单前保存整组十件配料。打开「购买记录」可复制每件的精确磨损，点击「查看 BUFF 商品」可查看在售列表。价格以实际挂单为准。旧记录只能显示当时保存的材料。

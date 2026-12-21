@@ -125,6 +125,12 @@ select { appearance: none; padding-right: 40px !important; background-image: lin
 .feedback { margin: 0 21px 14px; padding: 9px 12px; border-radius: 7px; background: var(--surface-soft); color: var(--text); font-size: .875rem; }
 .feedback[data-kind="success"] { background: var(--primary-wash); color: #214e38; }
 .feedback[data-kind="error"] { background: #f8ece9; color: var(--danger); }
+.feedback[data-kind="verification"] { background: #fff6e4; color: #614519; padding: 13px 16px; }
+.feedback[data-kind="verification"] ol { margin: 8px 0 0; padding-left: 1.5em; }
+.feedback[data-kind="verification"] li { text-wrap: pretty; }
+.feedback[data-kind="verification"] li strong { white-space: nowrap; }
+.feedback[data-kind="verification"] li + li { margin-top: 6px; }
+.feedback[data-kind="verification"] li::marker { font-weight: 700; }
 .inline-feedback { margin: 0; }
 .top-feedback { margin: 0 0 16px; }
 .details-body { margin-top: 12px; }

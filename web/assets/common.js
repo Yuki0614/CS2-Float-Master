@@ -20,7 +20,11 @@ export async function api(path, payload) {
     throw new Error("无法连接本地服务，请检查启动窗口。");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
+  if (!response.ok) {
+    const error = new Error(data.error || `请求失败（${response.status}）`);
+    error.code = data.code;
+    throw error;
+  }
   return data;
 }
 

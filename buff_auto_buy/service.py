@@ -315,8 +315,9 @@ class BuffGateway:
             raise BuffAuthenticationError("BUFF 登录已失效，请在“Cookie 与收货账号”中重新保存完整 Cookie。")
         if isinstance(payload, dict) and str(payload.get("code") or "").casefold() == "sms logged in needs verification":
             raise BuffVerificationRequired(
-                "BUFF 要求此登录会话完成短信验证；请在“Cookie 与收货账号”中打开 BUFF 验证窗口，"
-                "按网页提示完成验证后重新获取 Cookie，再运行购买。"
+                "请验证 BUFF 绑定的 Steam 账号。在「BUFF 配料」点击「打开 BUFF 验证」，"
+                "任选一件商品，点击「购买」，在弹窗中登录绑定的 Steam 账号即可，无需下单或付款。"
+                "完成后返回工作台，点击「使用 Edge 登录 BUFF」或重新导入 Cookie。"
             )
         if not isinstance(payload, dict) or payload.get("code") != "OK" or not isinstance(payload.get("data"), dict):
             message = (payload.get("error") or payload.get("msg")) if isinstance(payload, dict) else "响应格式无效"

@@ -87,11 +87,31 @@ export function initBuff() {
     recheck.disabled = Boolean(operation || !pending.some(row => row.bill_id));
   }
 
+  function showVerification() {
+    sessionNotice.dataset.kind = "verification";
+    sessionNotice.innerHTML = `<strong>请验证 BUFF 绑定的 Steam 账号</strong>
+      <ol>
+        <li>点「打开 BUFF 验证」，任选商品，点「购买」。</li>
+        <li>在弹窗登录绑定的 Steam 账号。<strong>无需下单或付款。</strong></li>
+        <li>返回后用 Edge 登录 BUFF 或重新导入 Cookie。</li>
+      </ol>`;
+    sessionNotice.hidden = false;
+  }
+
+  function sessionError(error) {
+    if (error.code === "buff_steam_verification") {
+      if (session.session !== "active") $("#buff-status").textContent = "待验证";
+      showVerification();
+    } else {
+      message(sessionNotice, error.message, "error");
+    }
+  }
+
   async function sessionWork(path, payload, control, label, success) {
     if (sessionAction || operation) return;
     sessionAction = true;
     busy(control, true);
-    message(sessionNotice, label);
+    if (label) message(sessionNotice, label);
     try {
       const data = await api(path, payload);
       if (data.session) renderSession(data);
@@ -99,9 +119,9 @@ export function initBuff() {
         renderSession(await api("/api/buff/session"));
         clearRecipe();
       }
-      message(sessionNotice, success, "success");
+      if (success) message(sessionNotice, success, "success");
     } catch (error) {
-      message(sessionNotice, error.message, "error");
+      sessionError(error);
     } finally {
       sessionAction = false;
       busy(control, false);
@@ -113,12 +133,13 @@ export function initBuff() {
     try {
       if (!initialized) {
         renderSession(await api("/api/buff/session/refresh", {}));
+        if (sessionNotice.dataset.kind === "verification") message(sessionNotice);
         initialized = true;
       } else {
         renderSession(await api("/api/buff/session"));
       }
     } catch (error) {
-      message(sessionNotice, error.message, "error");
+      sessionError(error);
     }
   }
   function bindSessionButton(id, path, pending, success, payload = {}) {
@@ -126,7 +147,7 @@ export function initBuff() {
   }
   bindSessionButton("#buff-edge", "/api/buff/session/edge", "请在专用 Edge 窗口登录 BUFF…", "BUFF 登录已核对。");
   bindSessionButton("#buff-refresh", "/api/buff/session/refresh", "正在检查会话和绑定账号…", "检查完成。", {force: true});
-  bindSessionButton("#buff-verification", "/api/buff/session/verification", "正在打开专用 Edge 窗口…", "请在 Edge 完成 BUFF 短信验证。");
+  bindSessionButton("#buff-verification", "/api/buff/session/verification");
 
   $("#buff-cookie").addEventListener("submit", event => {
     event.preventDefault();
