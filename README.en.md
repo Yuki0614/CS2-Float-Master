@@ -24,7 +24,7 @@ Open PowerShell in the project directory and run the following command.
 
 The script installs missing Python and Steam GC bridge dependencies and opens the [local workbench](http://127.0.0.1:8776/). Press Ctrl+C to stop the server. If port 8776 is in use, choose a free port. For example, run `.\start.ps1 -Port 8777` and open the [matching address](http://127.0.0.1:8777/).
 
-To build the portable package on Windows, run `py -m scripts.build_portable --version 1.1.1`. The ZIP and its SHA-256 checksum will be written to `dist/`.
+To build the portable package on Windows, run `py -m scripts.build_portable --version 1.1.2`. The ZIP and its SHA-256 checksum will be written to `dist/`.
 
 ### Offline calculator
 

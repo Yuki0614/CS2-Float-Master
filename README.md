@@ -24,7 +24,7 @@ CS2 Float Master 是面向 Windows 的本地 Web 工作台，用于计算 CS2 �
 
 脚本会在缺少依赖时安装 Python 和 Steam GC 桥接组件所需的库，并打开 [本地工作台](http://127.0.0.1:8776/)。按 Ctrl+C 停止服务。如果 8776 已被占用，可以指定其他空闲端口，例如运行 `.\start.ps1 -Port 8777`，并打开 [对应地址](http://127.0.0.1:8777/)。
 
-如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.1.1`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
+如需自行打包，在 Windows 下运行 `py -m scripts.build_portable --version 1.1.2`，ZIP 和 SHA-256 校验文件将生成在 `dist/`。
 
 ### 离线计算示例
 

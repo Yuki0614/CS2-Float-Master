@@ -124,7 +124,7 @@ def build(version: str, output: Path, cache: Path, npm: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="1.1.1")
+    parser.add_argument("--version", default="1.1.2")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "float-master-v1-runtimes")
     args = parser.parse_args()
