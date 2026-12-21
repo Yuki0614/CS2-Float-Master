@@ -113,6 +113,8 @@ def validate_live_target(
 ) -> tuple[SkinRecord, float, float, float, WearRanges]:
     """Reject impossible target intervals before reading inventory or sampling."""
     target = database.skin(target_skin_value)
+    if target is not None and not database.can_produce(target):
+        raise ValueError(database.contract_hint(target.name, outputs=True) or "该皮肤不能通过标准 10 合 1 产出")
     if target is None or target.rarity_rank is None or target.rarity_rank < 1:
         raise ValueError("请选择可以由下一品质汰换得到的目标皮肤")
     if skin_variant(target_skin_value) == TRACKED and not target.stattrak:

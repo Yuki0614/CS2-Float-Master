@@ -28,7 +28,7 @@ from .buff_recipe_history import RecipeHistory
 from .float_calculator import SearchCancelled
 from .gc_bridge import GCBridge
 from .live_special import resolve_gc_inventory, search_live, validate_live_target
-from .skin_range_db import SkinRangeDatabase
+from .skin_range_db import TRACKED, SkinRangeDatabase, skin_variant
 from .tradeup import calculate_contract, resolve_inputs, validate_contract
 
 
@@ -63,8 +63,9 @@ class WebApplication:
     def search_skins(self, query: str, limit: int) -> dict[str, Any]:
         # 同名的相位刀具不影响枪械合成；搜索框按规范名称去重，保持结果清晰。
         unique: dict[str, dict[str, Any]] = {}
-        for skin in self.database.search_skins(query, limit=200):
-            unique.setdefault(skin.name.casefold(), skin.public_dict())
+        variant = TRACKED if skin_variant(query) == TRACKED else "普通"
+        for skin in self.database.search_skins(query, limit=None):
+            unique.setdefault(skin.name.casefold(), skin.public_dict(variant))
             if len(unique) >= limit:
                 break
         return {"items": list(unique.values()), "query": query}
@@ -380,8 +381,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; "
                          "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.end_headers()
-        self.wfile.write(content)
+        try:
+            self.end_headers()
+            self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A browser may cancel a pending request when switching pages.
+            self.close_connection = True
 
     def send_json(self, value: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         content = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -415,11 +420,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.log_error("操作异常 (%s)", type(error).__name__)
             status = HTTPStatus.INTERNAL_SERVER_ERROR
         message = str(error) if status != HTTPStatus.INTERNAL_SERVER_ERROR else "操作失败，请查看服务窗口"
-        try:
-            self.send_json({"error": message}, status)
-        except (BrokenPipeError, ConnectionResetError):
-            # Only a failed write to the browser means we cannot deliver the error.
-            return
+        self.send_json({"error": message}, status)
 
     def serve_page(self, path: str) -> None:
         if path in PAGES:
@@ -449,15 +450,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             path = parsed.path
             if path == "/api/meta":
                 self.send_json(self.app.meta())
-            elif path in {"/api/skins", "/api/special/targets", "/api/contract/materials"}:
+            elif path == "/api/skins":
                 limit = max(1, min(int(query.get("limit", "30")), 100))
+                self.send_json(self.app.search_skins(query.get("q", ""), limit))
+            elif path in {"/api/special/targets", "/api/contract/materials", "/api/buff/targets"}:
                 search = query.get("q", "")
-                if path == "/api/skins":
-                    self.send_json(self.app.search_skins(search, limit))
+                limit = max(1, int(query["limit"])) if "limit" in query else None
+                outputs = path != "/api/contract/materials"
+                database = self.app.database
+                if path == "/api/buff/targets":
+                    items = search_recipe_targets(database, search, limit)
                 else:
-                    items = self.app.database.contract_suggestions(
-                        search, outputs=path == "/api/special/targets", limit=limit)
-                    self.send_json({"items": items})
+                    items = database.contract_suggestions(search, outputs=outputs, limit=limit)
+                self.send_json({"items": items, "hint": database.contract_hint(search, outputs=outputs)})
             elif path in {"/api/catalog/groups", "/api/catalog/group"}:
                 kind = query.get("kind", "collections")
                 if kind not in {"collections", "cases"}:
@@ -465,8 +470,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 data = (self.app.catalog_groups(kind, query.get("q", "")) if path.endswith("groups")
                         else self.app.catalog_group(kind, query.get("id", "")))
                 self.send_json(data)
-            elif path == "/api/buff/targets":
-                self.send_json({"items": search_recipe_targets(self.app.database, query.get("q", ""))})
             elif path in {"/api/gc/status", "/api/buff/session", "/api/buff/records"}:
                 self.check_marker()
                 action = {

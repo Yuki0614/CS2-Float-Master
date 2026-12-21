@@ -84,23 +84,27 @@ export function bindSearch(input, path, {name = item => item.name, hint = () => 
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
   }
-  function show(items, unavailable = false) {
+  function show(items, note = "") {
     found = items;
     index = -1;
     input.removeAttribute("aria-activedescendant");
     menu.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    menu.innerHTML = items.length ? items.map((item, i) =>
+    const options = items.map((item, i) =>
       `<div role="option" aria-selected="false" id="${menu.id}-${i}" data-option="${i}"><strong>${safe(name(item))}</strong><small>${safe(hint(item))}</small></div>`
-    ).join("") : `<div class="suggestion-empty" role="option" aria-disabled="true">${unavailable ? "搜索失败，请重试" : "未找到匹配皮肤"}</div>`;
+    ).join("");
+    const explanation = note || (items.length ? "" : "未找到匹配皮肤");
+    menu.innerHTML = options + (explanation ?
+      `<div class="suggestion-empty" role="option" aria-disabled="true">${safe(explanation)}</div>` : "");
+    menu.scrollTop = 0;
   }
   const load = debounce(async (value, version) => {
     if (version !== request) return;
     try {
-      const result = await api(`${path}?q=${encodeURIComponent(value)}&limit=12`);
-      if (version === request && document.activeElement === input) show(result.items);
-    } catch {
-      if (version === request && document.activeElement === input) show([], true);
+      const result = await api(`${path}?q=${encodeURIComponent(value)}`);
+      if (version === request && document.activeElement === input) show(result.items, result.hint);
+    } catch (error) {
+      if (version === request && document.activeElement === input) show([], error.message || "搜索失败，请重试");
     }
   });
   function update() {

@@ -25,12 +25,38 @@ _TRACKED_MARK = r"(?:StatTrak(?:™)?|计数器|暗金|(?<![a-z])ST(?![a-z]))"
 _SOUVENIR_MARK = r"(?:纪念品|Souvenir)"
 TRACKED_MARK = re.compile(rf"[（(]\s*{_TRACKED_MARK}\s*[）)]|{_TRACKED_MARK}", re.IGNORECASE)
 SOUVENIR_MARK = re.compile(rf"[（(]\s*{_SOUVENIR_MARK}\s*[）)]|{_SOUVENIR_MARK}", re.IGNORECASE)
+# Normalize full-width ASCII without folding the trademark in StatTrak™ to "TM".
+_SEARCH_CHARS = str.maketrans({
+    **{i: i - 0xFEE0 for i in range(0xFF01, 0xFF5F)},
+    **{ord(c): "-" for c in "‐‑‒–—−"},
+    **{ord(c): None for c in "\u200b\ufeff"},
+})
 WEAPON_NAME_ALIASES = {
     "加利尔 AR": "加利尔AR",
     "格洛克 18 型": "格洛克18型",
     "USP 消音版": "USP消音版",
     "M4A1 消音版": "M4A1消音版",
+    "M4A1-S": "M4A1消音版",
+    "USP-S": "USP消音版",
+    "Glock-18": "格洛克18型",
+    "Five-SeveN": "FN57",
+    "Desert Eagle": "沙漠之鹰",
+    "沙鹰": "沙漠之鹰",
+    "AK47": "AK-47",
+    "M4A1S": "M4A1消音版",
+    "USPS": "USP消音版",
+    "Glock18": "格洛克18型",
+    "Glock": "格洛克18型",
+    "Deagle": "沙漠之鹰",
+    "FiveSeven": "FN57",
+    "Galil AR": "加利尔AR",
+    "FAMAS": "法玛斯",
 }
+_WEAPON_KEYS = {alias.casefold(): weapon for alias, weapon in WEAPON_NAME_ALIASES.items()}
+# Match longer aliases first (Glock-18 before Glock), even after a finish keyword.
+_WEAPON_ALIAS = re.compile(r"(?<!\S)(?:" + "|".join(
+    re.escape(key) for key in sorted(_WEAPON_KEYS, key=len, reverse=True)
+) + ")")
 
 
 @dataclass(frozen=True)
@@ -87,6 +113,7 @@ class SkinRecord:
 
 
 def skin_variant(name: str) -> str:
+    name = name.translate(_SEARCH_CHARS)
     if TRACKED_MARK.search(name):
         if SOUVENIR_MARK.search(name):
             raise ValueError("计数器和纪念品不能同时选择")
@@ -95,14 +122,25 @@ def skin_variant(name: str) -> str:
 
 
 def normalize_skin_name(name: str) -> str:
-    normalized = SOUVENIR_MARK.sub("", TRACKED_MARK.sub("", str(name))).strip()
+    text = str(name).translate(_SEARCH_CHARS)
+    normalized = SOUVENIR_MARK.sub("", TRACKED_MARK.sub("", text)).strip()
     normalized = EXTERIOR_SUFFIX.sub("", normalized)
     normalized = " ".join(normalized.split())
     weapon_name, separator, finish_name = normalized.partition("|")
     if separator:
-        weapon_name = WEAPON_NAME_ALIASES.get(weapon_name.strip(), weapon_name.strip())
+        weapon_name = _WEAPON_KEYS.get(weapon_name.strip().casefold(), weapon_name.strip())
         normalized = f"{weapon_name} | {finish_name.strip()}"
     return normalized
+
+
+def _compact(text: str) -> str:
+    return text.casefold().replace(" ", "").replace("|", "").replace("-", "")
+
+
+def _search_words(query: str) -> list[str]:
+    text = normalize_skin_name(query).casefold().replace("|", " ")
+    text = _WEAPON_ALIAS.sub(lambda match: _WEAPON_KEYS[match[0]].casefold(), text)
+    return text.replace("-", "").split()
 
 
 class SkinRangeDatabase:
@@ -179,6 +217,16 @@ class SkinRangeDatabase:
                 key = normalize_skin_name(record.name).casefold()
                 self._skins_by_name.setdefault(key, []).append(record)
 
+        self._outputs = {sid for skin in self.skins if skin.can_trade_up for sid in skin.outcome_ids}
+        self._search_index: list[tuple[SkinRecord, str, str]] = []
+        self._exact_terms: dict[str, list[SkinRecord]] = {}
+        for skin in self.skins:
+            full = _compact(normalize_skin_name(skin.name))
+            finish = _compact(skin.name.partition("|")[2])
+            self._search_index.append((skin, full, finish))
+            for term in {full, finish} - {""}:
+                self._exact_terms.setdefault(term, []).append(skin)
+
         self.collections = tuple(
             item for item in payload.get("collections", []) if isinstance(item, dict)
         )
@@ -197,7 +245,11 @@ class SkinRangeDatabase:
         return tuple(self._skins_by_id.values())
 
     def lookup(self, name: str) -> Optional[SkinWearRange]:
-        return self._ranges.get(normalize_skin_name(name).casefold())
+        result = self._ranges.get(normalize_skin_name(name).casefold())
+        if result is not None:
+            return result
+        skin = self.skin(name)
+        return self._ranges.get(normalize_skin_name(skin.name).casefold()) if skin else None
 
     def require(self, name: str) -> SkinWearRange:
         result = self.lookup(name)
@@ -212,7 +264,12 @@ class SkinRangeDatabase:
         if direct is not None:
             return direct
         matches = self._skins_by_name.get(normalize_skin_name(identifier_or_name).casefold(), [])
-        return matches[0] if matches else None
+        if matches:
+            return matches[0]
+        # Accept compact full names, but never guess a weapon from the finish alone.
+        term = "".join(_search_words(identifier_or_name))
+        full = [s for s in self._exact_terms.get(term, ()) if _compact(s.name) == term]
+        return full[0] if len(full) == 1 else None
 
     def require_skin(self, identifier_or_name: str) -> SkinRecord:
         result = self.skin(identifier_or_name)
@@ -221,44 +278,65 @@ class SkinRangeDatabase:
         return result
 
     def search_skins(self, query: str = "", limit: int | None = 30) -> list[SkinRecord]:
-        query_key = normalize_skin_name(query).casefold()
-        values = list(self._skins_by_id.values())
-        if query_key:
-            values = [skin for skin in values if query_key in skin.name.casefold()]
-            values.sort(
-                key=lambda skin: (
-                    not skin.name.casefold().startswith(query_key),
-                    len(skin.name),
-                    skin.name,
-                )
-            )
-        return values if limit is None else values[: max(1, min(int(limit), 200))]
+        words = _search_words(query)
+        if not words:
+            values = list(self.skins)
+        else:
+            term = "".join(words)
+            first, *rest = words
+            matches = [(skin, full, finish) for skin, full, finish in self._search_index
+                       if first in full and all(word in full for word in rest)]
+            matches.sort(key=lambda row: (row[1] != term, row[2] != term, not row[1].startswith(term),
+                                          len(row[0].name), row[0].name))
+            values = [skin for skin, _, _ in matches]
+        if skin_variant(query) == TRACKED:
+            values = [skin for skin in values if skin.stattrak]
+        return values if limit is None else values[:max(1, min(int(limit), 200))]
 
-    def contract_suggestions(self, query: str, *, outputs: bool, limit: int) -> list[dict[str, Any]]:
+    def can_produce(self, skin: SkinRecord) -> bool:
+        return skin.id in self._outputs
+
+    def contract_hint(self, query: str, *, outputs: bool) -> str:
+        """Explain exact matches excluded from this field without making them selectable."""
+        variant = skin_variant(query)
+        if outputs and variant == "纪念品":
+            return "纪念品只能用作材料，合成后产出普通版。"
+        words = _search_words(query)
+        rows = self._exact_terms.get("".join(words), ())
+        if not rows and len(words) > 1:
+            # A finish followed by the weapon should get the same eligibility hint.
+            rows = self._exact_terms.get(words[-1] + "".join(words[:-1]), ())
+        if variant == TRACKED:
+            if rows and not any(s.stattrak for s in rows):
+                return "该皮肤没有 StatTrak™ 计数器版本。"
+            rows = [s for s in rows if s.stattrak]
+        if outputs:
+            names = [s.name for s in rows if s.can_trade_up and not self.can_produce(s)]
+            if names:
+                return "、".join(names) + " 在各自收藏品中已是最低品质，只能用作 10 合 1 材料。"
+        elif rows and not any(s.can_trade_up for s in rows):
+            return "该皮肤没有更高一级的产物，不能作为 10 合 1 材料。"
+        if rows and not any(self.can_produce(s) or s.can_trade_up for s in rows):
+            return "该皮肤不参与标准 10 合 1。"
+        return ""
+
+    def contract_suggestions(self, query: str, *, outputs: bool, limit: int | None = None) -> list[dict[str, Any]]:
         """Keep the catalog ID and selected variant separate for trade-up searches."""
         requested = skin_variant(query)
-        normalized = normalize_skin_name(query).casefold()
-        words = normalized.replace("|", " ").replace("-", "").split()
-        if (not words and requested == "普通") or (outputs and requested == "纪念品"):
+        if (requested == "普通" and not _search_words(query)) or (outputs and requested == "纪念品"):
             return []
-        eligible = {sid for s in self.skins if s.can_trade_up for sid in s.outcome_ids} if outputs else set()
-        matches = []
-        for skin in self.skins:
-            if (outputs and skin.id not in eligible) or (not outputs and not skin.can_trade_up):
-                continue
-            key = skin.name.casefold().replace("-", "").replace(" | ", "").replace(" ", "")
-            if all(word in key for word in words):
-                matches.append(skin)
-        matches.sort(key=lambda s: (s.name.casefold() != normalized, not s.name.casefold().startswith(normalized),
-                                    len(s.name), s.name))
+        matches = self.search_skins(query, limit=None)
         variants = [requested] if requested != "普通" else ["普通", TRACKED]
         suggestions = []
         for skin in matches:
+            eligible = self.can_produce(skin) if outputs else skin.can_trade_up
+            if not eligible:
+                continue
             for variant in variants:
                 if variant == TRACKED and not skin.stattrak:
                     continue
                 suggestions.append({**skin.public_dict(variant), "variant": variant})
-                if len(suggestions) >= limit:
+                if limit is not None and len(suggestions) >= limit:
                     return suggestions
         return suggestions
 

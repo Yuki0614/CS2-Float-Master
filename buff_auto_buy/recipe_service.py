@@ -37,8 +37,10 @@ RECEIVER_SETTING = "buff_recipe_receiver"
 T = TypeVar("T")
 
 
-def search_recipe_targets(database: SkinRangeDatabase, query: str) -> list[str]:
-    return [item["name"] for item in database.contract_suggestions(query, outputs=True, limit=16)]
+def search_recipe_targets(database: SkinRangeDatabase, query: str, limit: int | None = None) -> list[str]:
+    rows = database.contract_suggestions(query, outputs=True)
+    # BUFF resolves targets by name. Several paint phases can share one market name.
+    return list(dict.fromkeys(row["name"] for row in rows))[:limit]
 
 
 @dataclass(frozen=True)
