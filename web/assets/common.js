@@ -5,7 +5,32 @@ const entities = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&
 export const safe = (value) => String(value ?? "").replace(/[&<>"']/g, char => entities[char]);
 export const money = cents => new Intl.NumberFormat("zh-CN", {style: "currency", currency: "CNY"}).format(Number(cents) / 100);
 export const percent = value => `${Number(value).toLocaleString("zh-CN", {maximumFractionDigits: 4})}%`;
-export const wear = value => value == null ? "待同步" : typeof value === "number" ? Number(value.toPrecision(15)).toString() : String(value);
+function decimalText(significand, exponent) {
+  const dotIndex = significand.includes(".") ? significand.indexOf(".") : significand.length;
+  const raw = significand.replace(".", "");
+  const trimmedLead = raw.replace(/^0+/, "");
+  if (!trimmedLead) return "0";
+  const digits = trimmedLead.replace(/0+$/, "");
+  const dot = dotIndex - (raw.length - trimmedLead.length) + exponent;
+  if (dot <= 0) return `0.${"0".repeat(-dot)}${digits}`;
+  return dot >= digits.length ? `${digits}${"0".repeat(dot - digits.length)}` : `${digits.slice(0, dot)}.${digits.slice(dot)}`;
+}
+
+export function wear(value) {
+  if (value == null) return "待同步";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return String(value);
+    if (value === 0) return "0";
+    const [sig, exp = "0"] = Math.abs(value).toPrecision(15).split(/e/i);
+    return (value < 0 ? "-" : "") + decimalText(sig, Number(exp));
+  }
+  const text = String(value);
+  const match = text.trim().match(/^([+-]?)(\d+(?:\.\d+)?|\.\d+)e([+-]?\d+)$/i);
+  if (!match) return text;
+  const normalized = match[2].startsWith(".") ? `0${match[2]}` : match[2];
+  const rendered = decimalText(normalized, Number(match[3]));
+  return rendered === "0" ? "0" : (match[1] === "-" ? "-" : "") + rendered;
+}
 export const date = seconds => new Intl.DateTimeFormat("zh-CN", {dateStyle: "short", timeStyle: "short", timeZone: "Asia/Shanghai"}).format(new Date(seconds * 1000));
 
 export async function api(path, payload) {

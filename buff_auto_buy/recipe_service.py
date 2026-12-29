@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 from uuid import uuid4
 from urllib.parse import urlencode
 
-from src.float_calculator import SearchCancelled
+from src.float_calculator import SearchCancelled, format_wear
 from src.live_special import validate_live_target
 from src.skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
 from src.tradeup import ResolvedInput, calculate_contract
@@ -326,7 +326,7 @@ class RecipeService:
                                     row.goods.variant, row.asset_id) for i, row in enumerate(solution.materials, 1)]
             contract = calculate_contract(inputs, database)
             self._recipe = recipe
-            return {**scope, "id": recipe.id, "target": target_name, "wear": format(solution.wear, ".17g"),
+            return {**scope, "id": recipe.id, "target": target_name, "wear": format_wear(solution.wear, 17),
                     "receiver": receiver,
                     "price_cents": sum(row.listing.price_cents for row in solution.materials[len(fixed):]),
                     "items": [{**row.public(), "paid": i < len(fixed)} for i, row in enumerate(solution.materials)],

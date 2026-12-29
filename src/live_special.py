@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from .float_calculator import (
     SearchCancelled, WearRanges, _normalized_item_value, _safe_real_sum_radius,
-    calculate_output_float, float32_ceiling, output_interval_is_reachable, parse_wear_ranges,
+    calculate_output_float, float32_ceiling, format_wear, output_interval_is_reachable, parse_wear_ranges,
 )
 from .skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
 from .tradeup import ResolvedInput, _contract_class, calculate_contract, resolve_inputs
@@ -103,7 +103,7 @@ def resolve_gc_inventory(items: list[dict[str, Any]], database: SkinRangeDatabas
         if not isinstance(wear, (int, float)) or not math.isfinite(wear):
             continue
         variant = "StatTrak™ " if item.get("stattrak") else "纪念品 " if item.get("quality") == 12 else ""
-        entries.append({"name": variant + skin.name, "wear": repr(wear), "asset_id": str(item["id"])})
+        entries.append({"name": variant + skin.name, "wear": format_wear(wear, None), "asset_id": str(item["id"])})
     return resolve_inputs(entries, database)
 
 

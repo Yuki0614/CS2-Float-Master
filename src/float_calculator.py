@@ -223,7 +223,7 @@ def load_wear_items(
         suffix = "……" if len(missing_names) > 8 else ""
         raise ValueError(
             f"皮肤磨损数据库中找不到 {len(missing_names)} 种名称："
-            f"{preview}{suffix}。请运行 scripts/update_database.ps1 更新数据库"
+            f"{preview}{suffix}。请运行 python -m scripts.update_skin_ranges 更新数据库"
         )
     return items
 
@@ -323,8 +323,19 @@ def calculate_float32_average(values: Iterable[float]) -> float:
     return calculate_output_float(values)
 
 
+def format_wear(value: float, digits: Optional[int] = 15) -> str:
+    """将磨损或精度格式化为普通十进制小数，避免极低数值退化为科学计数法。"""
+
+    if not math.isfinite(value):
+        return repr(value) if digits is None else format(value, f".{digits}g")
+    if value == 0.0:
+        return "0"
+    token = repr(value) if digits is None else format(value, f".{digits}g")
+    return format(Decimal(token).normalize(), "f")
+
+
 def _display_number(value: float) -> str:
-    return format(value, ".15g")
+    return format_wear(value, 15)
 
 
 def _normalized_average_for_output(

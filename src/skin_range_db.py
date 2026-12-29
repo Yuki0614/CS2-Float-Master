@@ -150,7 +150,7 @@ class SkinRangeDatabase:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError as exc:
             raise ValueError(
-                f"缺少皮肤数据库 {self.path.name}；请先运行 scripts/update_database.ps1"
+                f"缺少皮肤数据库 {self.path.name}；请先运行 python -m scripts.update_skin_ranges"
             ) from exc
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError(f"无法读取皮肤数据库: {exc}") from exc
@@ -255,7 +255,7 @@ class SkinRangeDatabase:
         result = self.lookup(name)
         if result is None:
             raise ValueError(
-                f"皮肤数据库中找不到“{name}”；请检查名称或运行 scripts/update_database.ps1"
+                f"皮肤数据库中找不到“{name}”；请检查名称或运行 python -m scripts.update_skin_ranges"
             )
         return result
 

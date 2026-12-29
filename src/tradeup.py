@@ -14,6 +14,7 @@ from .float_calculator import (
     find_combo,
     float32,
     float32_ceiling,
+    format_wear,
     parse_wear_ranges,
 )
 from .skin_range_db import TRACKED, SkinRangeDatabase, SkinRecord, skin_variant
@@ -216,7 +217,7 @@ def calculate_contract(
                 "probability": probability,
                 "percent": probability * 100,
                 "wear": output_float,
-                "wear_text": format(output_float, ".15g"),
+                "wear_text": format_wear(output_float),
                 "exterior": exterior_name(output_float),
                 "collection_ids": sorted(contributing_collections[skin_id]),
             }
@@ -422,7 +423,7 @@ def search_special(
 
     if not matches:
         raise ValueError(
-            f"没有找到落在 [{target_float:.15g}, {upper_bound:.15g}) 的有效 10 件组合；"
+            f"没有找到落在 [{format_wear(target_float)}, {format_wear(upper_bound)}) 的有效 10 件组合；"
             "可适当放宽精度或补充库存"
         )
 
